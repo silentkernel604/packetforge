@@ -15,7 +15,7 @@ WIDTH = len(PROTO) + len(SIZES)
 
 
 @contextmanager
-def attach(name):
+def attach(name, xdp=False):
     lib = ct.CDLL("libbpf.so.1", use_errno=True)
     ptr, num, string = ct.c_void_p, ct.c_int, ct.c_char_p
 
@@ -32,23 +32,41 @@ def attach(name):
     map_fd = bind("bpf_object__find_map_fd_by_name", num, ptr, string)
     lookup = bind("bpf_map_lookup_elem", num, num, ptr, ptr)
     cpus = bind("libbpf_num_possible_cpus", num)()
-    obj = open_obj(bytes(Path(__file__).resolve().with_name("probe.bpf.o")), None)
+    filename = "xdp.bpf.o" if xdp else "probe.bpf.o"
+    obj = open_obj(bytes(Path(__file__).resolve().with_name(filename)), None)
     if not obj:
-        raise OSError("Cannot open probe.bpf.o. Run make first.")
+        raise OSError(f"Cannot open {filename}. Run make first.")
     try:
         if cpus <= 0 or load(obj):
             raise OSError("Cannot load eBPF. Check kernel support and BPF privileges.")
-        prog = find(obj, b"observe")
-        counters = map_fd(obj, b"traffic")
+        prog = find(obj, b"analyze" if xdp else b"observe")
+        counters = map_fd(obj, b"ingress" if xdp else b"traffic")
         if not prog or counters < 0:
             raise OSError("Missing probe or map")
-        data = (ct.c_uint64 * (WIDTH * cpus))()
+        width = XDP_WIDTH if xdp else WIDTH
+        get_map = bind("bpf_object__find_map_by_name", ptr, ptr, string)
+        table = get_map(obj, b"ingress" if xdp else b"traffic")
+        if not table or bind("bpf_map__value_size", ct.c_uint32, ptr)(table) != width * 8:
+            raise OSError("Counter layout mismatch. Rebuild the probes.")
+        data = (ct.c_uint64 * (width * cpus))()
         key = ct.c_uint32()
 
         def read():
             if lookup(counters, ct.byref(key), data):
                 raise OSError("Failed to read eBPF counters")
             return list(data)
+
+        if xdp:
+            create = bind("bpf_program__attach_xdp", ptr, ptr, num)
+            destroy = bind("bpf_link__destroy", num, ptr)
+            link = create(prog, socket.if_nametoindex(name))
+            if not link:
+                raise OSError(ct.get_errno(), f"Cannot attach XDP to {name}")
+            try:
+                yield read
+            finally:
+                destroy(link)
+            return
 
         # Protocol zero keeps the socket inactive until the filter is attached.
         with socket.socket(socket.AF_PACKET, socket.SOCK_RAW, 0) as sock:
@@ -118,13 +136,38 @@ def render(name, speed, before, after):
     return "\n".join(rows)
 
 
+XDP_WIDTH = WIDTH + 7
+
+
+def render_xdp(name, speed, before, after):
+    dt = after[0] - before[0]
+    changes = delta(before[3], after[3])
+    totals = [sum(changes[i::XDP_WIDTH]) for i in range(XDP_WIDTH)]
+    packets = sum(totals[:4])
+    rate = totals[-1] / dt
+    use = f"{rate * 8 / speed:.2%}" if speed else "n/a"
+    rows = [f"PACKETFORGE    {name}   /   XDP RX   /   {dt:.2f}s",
+            f"RX PACKETS     {packets:,}   {packets/dt:,.0f} pps",
+            f"RX BYTES       {totals[-1]:,}   {rate:,.0f} B/s   {bits(rate*8)}",
+            f"LINK USE       {use}"]
+    rows += chart("ETHERNET PAYLOAD", ("IPv4", "IPv6", "Other"), totals[10:13])
+    rows += chart("PROTOCOL", PROTO, totals[:4])
+    rows += chart("VLAN TAGS", ("Untagged", "Single", "Double+"), totals[13:16])
+    rows += chart("FRAME SIZE   /   BYTES", SIZES, totals[4:10])
+    return "\n".join(rows)
+
+
 def main():
     from contextlib import nullcontext
     cli = argparse.ArgumentParser(prog="packetforge")
-    monitor = cli.add_subparsers(required=True).add_parser("monitor")
-    monitor.add_argument("-i", "--interface", required=True)
-    monitor.add_argument("--interval", type=float, default=1, help="seconds per sample")
-    monitor.add_argument("--once", action="store_true")
+    commands = cli.add_subparsers(required=True, dest="command")
+    monitor = commands.add_parser("monitor", help="socket and device statistics")
+    xdp = commands.add_parser("xdp", help="receive-side Ethernet analysis")
+    for command in (monitor, xdp):
+        command.add_argument("-i", "--interface", required=True)
+        command.add_argument("--interval", type=float, default=1, help="seconds per sample")
+        command.add_argument("--once", action="store_true")
+    xdp.set_defaults(stats_only=False)
     monitor.add_argument("--stats-only", action="store_true", help="skip privileged eBPF metrics")
     args = cli.parse_args()
     if not math.isfinite(args.interval) or args.interval < 0.1:
@@ -134,7 +177,9 @@ def main():
     root = Path("/sys/class/net") / name
     if not args.stats_only and int((root / "type").read_text()) not in (1, 772):
         cli.error("use Ethernet or loopback for eBPF, or pass --stats-only")
-    with (nullcontext(lambda: []) if args.stats_only else attach(name)) as read:
+    use_xdp = args.command == "xdp"
+    display = render_xdp if use_xdp else render
+    with (nullcontext(lambda: []) if args.stats_only else attach(name, use_xdp)) as read:
         previous = snapshot(root, read)
         while True:
             time.sleep(args.interval)
@@ -146,7 +191,7 @@ def main():
             except (ValueError, OSError):
                 speed = 0
             clear = sys.stdout.isatty() and not args.once
-            print(("\033[H\033[2J" if clear else "") + render(name, speed, previous, current),
+            print(("\033[H\033[2J" if clear else "") + display(name, speed, previous, current),
                   flush=True)
             if args.once:
                 break

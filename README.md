@@ -1,6 +1,6 @@
 # PacketForge
 
-A lightweight Linux terminal monitor for one network interface. A socket filter counts traffic in per-CPU eBPF maps. Python reads one map entry per refresh. Packet payloads stay in the kernel.
+Choose `packetforge xdp` for ingress analysis or `packetforge monitor` for bidirectional traffic on one Linux interface. In monitor mode, a socket filter counts traffic in per-CPU eBPF maps. Python reads one map entry per refresh. Packet payloads stay in the kernel.
 
 ## Quick start
 
@@ -52,3 +52,32 @@ Offloads, aggregation, loopback copies and capture location can cause eBPF obser
 ## Testing
 
 `make test` builds the BPF object, exercises the same C classifier with simulated kernel helpers and checks the dashboard calculations without privileges. The optional smoke test loads the real probe and sends a four-byte UDP datagram to a local loopback socket.
+
+## XDP receive analyzer
+
+Rebuild and reinstall after upgrading so both probe objects are available.
+
+```sh
+make && sudo make install
+sudo packetforge xdp --interface eth0
+sudo packetforge xdp -i eth0 --interval 2 --once
+```
+
+Each invocation attaches to one interface. Run separate instances for different interfaces. Each refresh shows received packets, bytes, packets/s, bytes/s, bit rate and estimated link use. The four histograms show interval counts and shares across CPUs.
+
+```text
+Native XDP
+NIC → driver → PacketForge → XDP_PASS → skb → Linux network stack
+                    ↓
+              per-CPU counters → terminal
+```
+
+The kernel selects the default XDP mode. Drivers with native XDP can run before skb allocation. Generic XDP runs later. Check the active mode with `ip -details link show dev eth0` while monitoring. The program always passes frames, including malformed ones. It never forwards, drops or changes packets.
+
+Requires kernel XDP BPF link support and permission to load BPF and administer the interface. The link does not replace an existing XDP program. Exiting releases the link. If the interface is busy or unsupported, use the socket monitor instead.
+
+- Ethernet parsing follows up to two visible 802.1Q or 802.1ad headers. VLAN counts group frames by complete tag depth. Hardware stripping can hide tags.
+- IPv4 and IPv6 counts require a complete base header. Protocol counts use the IPv4 protocol or IPv6 base next-header field. Extension chains, non-IP frames and unrecognized protocols appear under Other in the protocol chart.
+- Size bins use bytes visible at the XDP hook. Physical wire overhead is excluded. The link percentage is unavailable if the driver reports no speed.
+
+`make test` includes synthetic untagged, VLAN, stacked VLAN, short-frame and rate tests. On a disposable Linux test host with loopback XDP support, run `sudo python3 smoke.py --xdp` after building to verify both probes and UDP delivery.

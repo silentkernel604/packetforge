@@ -11,3 +11,18 @@ with attach("lo") as read, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s
     assert sum(changes[1::WIDTH]) >= 1, "Missing UDP observation"
     assert sum(changes[4::WIDTH]) >= 1, "Missing small packet observation"
     print("Loopback UDP observed by eBPF")
+
+# Explicit opt-in because XDP attaches to the device itself.
+import sys
+if "--xdp" in sys.argv:
+    from packetforge import XDP_WIDTH
+    with attach("lo", xdp=True) as read, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(2)
+        sock.bind(("127.0.0.1", 0))
+        before = read()
+        sock.sendto(b"test", sock.getsockname())
+        assert sock.recv(4) == b"test"
+        changes = delta(before, read())
+        assert sum(changes[1::XDP_WIDTH]) >= 1, "Missing XDP UDP observation"
+        assert sum(changes[10::XDP_WIDTH]) >= 1, "Missing XDP IPv4 observation"
+        print("XDP observed and passed loopback IPv4 UDP")
