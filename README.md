@@ -2,6 +2,8 @@
 
 Choose `packetforge xdp` for ingress analysis or `packetforge monitor` for bidirectional traffic on one Linux interface. In monitor mode, a socket filter counts traffic in per-CPU eBPF maps. Python reads one map entry per refresh. Packet payloads stay in the kernel.
 
+For isolated lab filtering, see the [Go and XDP firewall](firewall/README.md). It builds separately and supports live policy reloads.
+
 Read the guides [What is eBPF?](docs/ebpf.md) and [What is XDP?](docs/xdp.md) for plain-English explanations, diagrams and technical walkthroughs.
 
 ## Quick start

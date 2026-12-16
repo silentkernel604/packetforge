@@ -1,0 +1,5 @@
+# Example for an isolated interface. Pass unmatched traffic.
+default allow
+allow arp
+allow icmp6
+deny udp
