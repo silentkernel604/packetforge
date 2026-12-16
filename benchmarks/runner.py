@@ -1,3 +1,162 @@
-"""Reserved for the future benchmark runner."""
+"""Run one prepared DUT configuration at a time, then compare matching trials."""
+import argparse
+import csv
+import ipaddress
+import json
+import os
+import shutil
+import signal
+import socket
+import statistics
+import subprocess
+import sys
+import time
+from contextlib import ExitStack, nullcontext
+from pathlib import Path
+
+from metrics import metrics, snapshot
+from traffic import MATRIX, TCP, iperf, trex
+
+ROOT = Path(__file__).resolve().parents[1]
+ARCH = ("linux", "xdp", "dpdk")
+FIELDS = ("gbps", "mpps", "loss_pct", "latency_us", "tcp_rtt_us",
+          "ram_pct_end", "cycles_per_packet", "package_watts", "gbps_per_watt")
+
+
+def lab_address(value):
+    ip = ipaddress.IPv4Address(value)
+    if not any(ip in ipaddress.ip_network(n) for n in
+               ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","127.0.0.0/8","198.18.0.0/15")):
+        raise ValueError("expected a lab IPv4 address")
+    return str(ip)
+
+
+def measure(args, probes, start):
+    before = snapshot(args, probes)
+    perf = None
+    cycles = None
+    if shutil.which("perf"):
+        perf = subprocess.Popen(["perf", "stat", "-a", "-x,", "-e", "cycles"],
+                                stderr=subprocess.PIPE, text=True,
+                                env=dict(os.environ, LC_ALL="C"))
+    try:
+        traffic = start()
+    finally:
+        if perf:
+            perf.send_signal(signal.SIGINT)
+            for line in perf.communicate()[1].splitlines():
+                fields = line.split(",")
+                if len(fields)>2 and fields[2]=="cycles" and fields[0].isdigit():
+                    cycles = int(fields[0])
+    after = snapshot(args, probes)
+    return {**traffic, **metrics(before, after, traffic, cycles)}
+
+
+def run(args, names):
+    probes = {}
+    with ExitStack() as stack:
+        if args.arch != "dpdk":
+            for dev in args.interfaces:
+                socket.if_nametoindex(dev)
+            if args.arch == "xdp" or shutil.which("ip"):
+                for dev in args.interfaces:
+                    status = json.loads(subprocess.check_output(["ip","-j","-d","link","show","dev",dev]))[0]
+                    if args.arch == "linux" and status.get("xdp"):
+                        raise ValueError(f"unexpected XDP attachment on {dev}")
+                    if args.arch == "xdp" and not status.get("xdp"):
+                        raise ValueError(f"no XDP attachment on {dev}")
+            if not args.no_bpf:
+                sys.path.insert(0, str(ROOT/"cmd/packetforge"))
+                from packetforge import attach
+                for dev in args.interfaces:
+                    probes[dev] = stack.enter_context(attach(dev))
+        snapshot(args, probes)
+        args.output.mkdir(parents=True, exist_ok=False)
+        for name in names:
+            for trial in range(1, args.repeat+1):
+                tcp = name in TCP
+                context = nullcontext(lambda: iperf(args, name)) if tcp else trex(args, name)
+                with context as start:
+                    result = measure(args, probes, start)
+                record = dict(arch=args.arch, profile=name, trial=trial, seconds=args.seconds,
+                              engine="iperf3" if tcp else "trex", pps=None if tcp else args.pps,
+                              host=socket.gethostname(), timestamp=time.time(),
+                              interfaces=args.interfaces, loopback=tcp and not args.client,
+                              **result)
+                (args.output/f"{name}-{trial}.json").write_text(json.dumps(record, indent=2))
+                print(name, trial, round(result["gbps"], 6), "Gbps", flush=True)
+
+
+def compare(paths):
+    groups = {}
+    for path in paths:
+        files = sorted(path.glob("*.json"))
+        if not files:
+            raise ValueError(f"no samples in {path}")
+        for file in files:
+            row = json.loads(file.read_text())
+            if row.get("loopback"):
+                raise ValueError("loopback smoke tests cannot be compared as forwarding results")
+            for section in ("cpu_pct", "queues", "interrupts", "nic"):
+                for label, number in (row.get(section) or {}).items():
+                    row[f"{section}/{label}"] = number
+            key = tuple(row[k] for k in ("engine","profile","seconds","pps"))
+            groups.setdefault(key, {}).setdefault(row["arch"], []).append(row)
+    output = csv.writer(sys.stdout)
+    output.writerow(["engine","profile","seconds","pps","metric",*ARCH])
+    for key, arches in groups.items():
+        detailed = sorted({k for rows in arches.values() for row in rows for k in row if "/" in k})
+        for field in ("samples", *FIELDS, *detailed):
+            cells = []
+            for arch in ARCH:
+                rows = arches.get(arch, [])
+                values = [r[field] for r in rows if r.get(field) is not None]
+                if field == "samples":
+                    cells.append(len(rows))
+                else:
+                    cells.append(statistics.median(values) if values else "")
+            output.writerow([*key,field,*cells])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    p = parser.add_subparsers(dest="command", required=True)
+    p.add_parser("plan")
+    p.add_parser("compare").add_argument("paths", type=Path, nargs="+")
+    r = p.add_parser("run")
+    r.add_argument("arch", choices=ARCH)
+    r.add_argument("--interfaces", nargs="+", default=[])
+    r.add_argument("--socket", default="/var/run/dpdk/rte/dpdk_telemetry.v2")
+    r.add_argument("--trex", type=lab_address)
+    r.add_argument("--iperf", type=lab_address)
+    r.add_argument("--client", type=lab_address, help="SSH address of isolated iperf3 client")
+    r.add_argument("--no-bpf", action="store_true")
+    r.add_argument("--seconds", type=int, default=10)
+    r.add_argument("--repeat", type=int, default=3)
+    r.add_argument("--pps", type=int, default=12000)
+    r.add_argument("--output", required=True, type=Path)
+    r.add_argument("--profiles", nargs="+", choices=[*MATRIX,*TCP])
+    args = parser.parse_args()
+    if args.command=="plan":
+        for name in [*MATRIX,*TCP]:
+            print(name, "iperf3" if name in TCP else "TRex", *ARCH)
+        return
+    if args.command=="compare":
+        return compare(args.paths)
+    if not (1<=args.seconds<=60 and 1<=args.repeat<=10 and 120<=args.pps<=12000):
+        parser.error("seconds 1..60, repeat 1..10, pps 120..12000")
+    if args.arch!="dpdk" and not args.interfaces:
+        parser.error("select DUT interfaces")
+    if args.iperf and ipaddress.ip_address(args.iperf).is_loopback and (
+            args.arch != "linux" or args.interfaces != ["lo"] or args.client):
+        parser.error("loopback testing requires linux --interfaces lo without SSH")
+    names = args.profiles or (list(MATRIX) if args.trex else []) + (TCP if args.iperf else [])
+    if not names or any(not (args.iperf if n in TCP else args.trex) for n in names):
+        parser.error("provide --trex and/or --iperf for selected profiles")
+    if args.iperf and not args.client and not ipaddress.ip_address(args.iperf).is_loopback:
+        parser.error("provide --client for an external iperf3 endpoint")
+    run(args, names)
+
+
 if __name__ == "__main__":
-    raise SystemExit("Benchmark runner is not implemented yet.")
+    main()

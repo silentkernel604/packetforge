@@ -43,3 +43,7 @@ dpdk/packetforge-dpdk: dpdk/main.c dpdk/forwarder.c dpdk/statistics.c dpdk/forwa
 
 test-dpdk: dpdk
 	python3 tests/dpdk_pcap.py
+
+.PHONY: test-benchmarks
+test-benchmarks:
+	python3 -B -m unittest discover -s tests -p test_benchmarks.py -v

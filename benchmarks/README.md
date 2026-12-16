@@ -1,0 +1,66 @@
+# Comparing Linux, XDP and DPDK
+
+Run the Python controller on the device under test (DUT). Keep management traffic on a separate link. Use dedicated, isolated lab ports with no route to production. A run measures **one already configured forwarding path**. It leaves interface ownership, driver bindings and forwarding policy unchanged.
+
+```text
+TRex port 0 ─── DUT port A ── forwarding path ── DUT port B ─── TRex port 1
+                   └──── Python samples local counters ────┘
+```
+
+The Linux baseline requires a working two-port bridge. For XDP, prepare a two-port XDP forwarding program on both interfaces. The runner checks for attachments. Verify their identity and mode yourself. PacketForge's pass-through analyzer alone does not forward between ports. A bridge plus that analyzer measures a different path. For DPDK run the [two-port forwarder](../docs/dpdk.md) with telemetry enabled and promiscuous reception for peer-addressed frames.
+
+## Profiles
+
+Run `python3 benchmarks/runner.py plan` to see the matrix without sending traffic. Run `make test-benchmarks` for offline checks.
+
+| Tool | Profiles shared across all three paths | Workload |
+| --- | --- | --- |
+| TRex STL | 64, 128, 256, 512, 1024, 1518 | Fixed Ethernet lengths including four FCS bytes |
+| TRex STL | imix | 64, 594 and 1518 bytes at a 7:4:1 packet ratio |
+| TRex STL | single, multiple | One or eight UDP source ports at 512 bytes |
+| TRex STL | bidirectional | One 512-byte flow per direction |
+| iperf3 | tcp-single, tcp-multiple, tcp-bidirectional | One, four or simultaneous opposite TCP streams |
+
+The single-flow case repeats the fixed 512-byte baseline. See [matrix.json](profiles/matrix.json). TRex uses benchmark addresses in 198.18.0.0/15 and sends to the opposite generator port's MAC. Its tagged latency streams offer 120–12,000 packets/s per direction in aggregate. The iperf3 limit is 10 Mbit/s per stream. These are fixed-load comparisons. They do not establish maximum forwarding capacity.
+
+## Run the frame matrix
+
+Use Python 3.10+ and the Python STL client supplied with the matching TRex server. Set PYTHONPATH to its scripts/automation/trex_control_plane/interactive directory if needed. Reserve idle, empty TRex ports 0 and 1 with latency statistics support. The client acquires without forcing ownership, clears statistics and removes test streams when done.
+
+Build the socket monitor with `make`. Linux and XDP runs use libbpf and need BPF and packet socket privileges. Install iproute2, ethtool and Linux perf for device and CPU measurements. Use `--no-bpf` to explicitly omit socket observations. Run each line **only after preparing the corresponding path**. Replace interface names and the example generator management address.
+
+```sh
+python3 benchmarks/runner.py run linux --interfaces lab0 lab1 --trex 192.168.50.10 --output results/linux
+python3 benchmarks/runner.py run xdp --interfaces lab0 lab1 --trex 192.168.50.10 --output results/xdp
+python3 benchmarks/runner.py run dpdk --socket /var/run/dpdk/rte/dpdk_telemetry.v2 --trex 192.168.50.10 --output results/dpdk
+python3 benchmarks/runner.py compare results/linux results/xdp results/dpdk > results/frames.csv
+```
+
+The default is three ten-second trials per profile. Use `--profiles 64 imix`, `--repeat 1`, `--seconds 5` or `--pps 1200` to narrow a run. Each output directory must be new. Completed trials survive a later failure. Verify traffic reaches the opposite port before interpreting loss.
+
+## TCP goodput
+
+For this separate setup, connect two Linux endpoints through the DUT. Install iperf3 3.18 on each. Start the server on its test IP with `iperf3 -s -B 198.18.0.2`. The controller invokes the client via noninteractive SSH using the current user's configuration. Confirm the client's route to the server crosses the DUT. The management IP below is an example.
+
+```sh
+python3 benchmarks/runner.py run linux --interfaces lab0 lab1 --client 192.168.50.11 --iperf 198.18.0.2 --output results/tcp-linux
+```
+
+Repeat for XDP and DPDK using the corresponding DUT options above. Compare the three new directories with the same compare command. A local smoke test can use `--interfaces lo --iperf 127.0.0.1 --no-bpf` without a client. The comparison command rejects loopback samples.
+
+## Interpreting results
+
+Each trial writes JSON. The CSV groups identical engine, profile, duration and requested packet rate, showing sample counts and medians of available values. Keep hardware, core allocation, offloads, monitoring settings and link speeds constant. Missing values are null or blank. Driver-reported zeros may indicate unsupported counters.
+
+| Signal | Scope |
+| --- | --- |
+| Gbps and Mpps | TRex received frames on the expected opposite port divided by requested duration. Includes FCS, excludes preamble and interframe gap. Both directions sum together. |
+| Loss and latency | TRex missing packets as a percentage of sent packets. Latency is the receive-weighted mean of TRex's smoothed stream estimates in microseconds. |
+| TCP | Receiver application goodput and available sender mean RTT values in microseconds. TCP retransmissions obscure frame loss. Use TRex for packet metrics. |
+| CPU, RAM, interrupts | Per-CPU busy tick percentage, final RAM use from MemAvailable and per-IRQ per-CPU deltas across the host. |
+| Linux and XDP | sysfs and ethtool driver counter deltas including recognized queues. Socket eBPF protocol totals are in JSON. Early XDP redirects may bypass those sockets. |
+| DPDK | The local v2 socket must expose exactly two ports. The runner reads ethdev stats and extended NIC counters, including queue counters where provided. Linux interface names are unnecessary. |
+| Cycles per packet | System-wide perf cycles divided by delivered TRex packets, including polling and background work. Requires access to hardware counters. |
+| Gbps per watt | Delivered throughput divided by average CPU package power from readable RAPL package energy counters. Excludes NIC and other system power. Assumes at most one wrap per interval. |
+
+Host measurement windows include control and drain time. Inspect window_s in the raw JSON. Short runs are sensitive to that overhead. Prefer repeated trials on a quiet host.
