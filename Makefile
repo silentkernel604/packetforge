@@ -31,3 +31,15 @@ firewall:
 
 test-firewall:
 	$(MAKE) -C cmd/packetforge/firewall test
+
+# Optional userspace forwarder. Keep DPDK out of the monitor build.
+DPDK_CFLAGS ?= $(shell pkg-config --cflags libdpdk)
+DPDK_LIBS ?= $(shell pkg-config --libs libdpdk)
+.PHONY: dpdk test-dpdk
+dpdk: dpdk/packetforge-dpdk
+
+dpdk/packetforge-dpdk: dpdk/main.c dpdk/forwarder.c dpdk/statistics.c dpdk/forwarder.h
+	$(CC) -std=gnu11 -O3 -Wall -Wextra $(CFLAGS) $(DPDK_CFLAGS) $(filter %.c,$^) -o $@ $(LDFLAGS) $(DPDK_LIBS)
+
+test-dpdk: dpdk
+	python3 tests/dpdk_pcap.py

@@ -1,5 +1,7 @@
 # PacketForge architecture
 
+The [DPDK forwarder](dpdk.md) runs independently in user space and requires two DPDK ports. Its build and tests are optional.
+
 [Repository overview](../README.md) · [Linux networking](linux-networking.md)
 
 | Command | Kernel program | Controller |

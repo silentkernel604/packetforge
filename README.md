@@ -2,6 +2,8 @@
 
 Choose `packetforge xdp` for ingress analysis or `packetforge monitor` for bidirectional traffic on one Linux interface. In monitor mode, a socket filter counts traffic in per-CPU eBPF maps. Python reads one map entry per refresh. Packet payloads stay in the kernel.
 
+Build the [two-port C forwarder](docs/dpdk.md) separately with `make dpdk`. Run `make test-dpdk` to verify both directions using virtual ports.
+
 For isolated lab filtering, see the [Go and XDP firewall](cmd/packetforge/firewall/README.md). It builds separately and supports live policy reloads.
 
 Read the guides [What is eBPF?](docs/ebpf.md) and [What is XDP?](docs/xdp.md) for plain-English explanations, diagrams and technical walkthroughs.
@@ -27,6 +29,7 @@ packetforge/
 │   ├── firewall.bpf.c
 │   └── forwarder.bpf.c
 ├── dpdk/
+│   ├── forwarder.h
 │   ├── main.c
 │   ├── forwarder.c
 │   └── statistics.c
@@ -42,7 +45,7 @@ packetforge/
 └── results/
 ```
 
-Start with [architecture](docs/architecture.md), [Linux networking](docs/linux-networking.md) or the [DPDK overview](docs/dpdk.md). The separate drop probe, XDP forwarder, DPDK sources and benchmark runner are placeholders. The dashboard and monitoring directories are reserved for future modules. The existing terminal dashboard remains in the Python CLI.
+Start with [architecture](docs/architecture.md), [Linux networking](docs/linux-networking.md) or the [DPDK forwarder guide](docs/dpdk.md). The separate drop probe, XDP forwarder and benchmark runner are placeholders. The dashboard and monitoring directories are reserved for future modules. The existing terminal dashboard remains in the Python CLI.
 
 ## Quick start
 
