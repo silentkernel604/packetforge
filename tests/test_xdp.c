@@ -1,5 +1,5 @@
 #include <assert.h>
-#include "xdp.bpf.c"
+#include "../xdp/packet_counter.bpf.c"
 
 static void check(unsigned char *frame, int len, int family, int proto, int tags, int size)
 {

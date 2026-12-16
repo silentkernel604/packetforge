@@ -24,7 +24,7 @@ import (
 //go:embed filter.o
 var object []byte
 
-// This order matches enum category in bpf/filter.c.
+// This order matches enum category in xdp/firewall.bpf.c.
 var classes = [...]string{"tcp4", "udp4", "icmp4", "other4", "tcp6", "udp6", "icmp6", "other6", "arp", "nonip", "invalid"}
 
 type decision struct{ Slot, Deny uint8 }

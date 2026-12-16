@@ -2,9 +2,47 @@
 
 Choose `packetforge xdp` for ingress analysis or `packetforge monitor` for bidirectional traffic on one Linux interface. In monitor mode, a socket filter counts traffic in per-CPU eBPF maps. Python reads one map entry per refresh. Packet payloads stay in the kernel.
 
-For isolated lab filtering, see the [Go and XDP firewall](firewall/README.md). It builds separately and supports live policy reloads.
+For isolated lab filtering, see the [Go and XDP firewall](cmd/packetforge/firewall/README.md). It builds separately and supports live policy reloads.
 
 Read the guides [What is eBPF?](docs/ebpf.md) and [What is XDP?](docs/xdp.md) for plain-English explanations, diagrams and technical walkthroughs.
+
+## Repository layout
+
+```text
+packetforge/
+├── README.md
+├── LICENSE
+├── Makefile
+├── docs/
+│   ├── architecture.md
+│   ├── linux-networking.md
+│   ├── ebpf.md
+│   ├── xdp.md
+│   └── dpdk.md
+├── ebpf/
+│   ├── packet_monitor.bpf.c
+│   └── drop_monitor.bpf.c
+├── xdp/
+│   ├── packet_counter.bpf.c
+│   ├── firewall.bpf.c
+│   └── forwarder.bpf.c
+├── dpdk/
+│   ├── main.c
+│   ├── forwarder.c
+│   └── statistics.c
+├── cmd/
+│   └── packetforge/
+├── benchmarks/
+│   ├── runner.py
+│   └── profiles/
+├── dashboard/
+├── monitoring/
+├── scripts/
+├── tests/
+└── results/
+```
+
+Start with [architecture](docs/architecture.md), [Linux networking](docs/linux-networking.md) or the [DPDK overview](docs/dpdk.md). The separate drop probe, XDP forwarder, DPDK sources and benchmark runner are placeholders. The dashboard and monitoring directories are reserved for future modules. The existing terminal dashboard remains in the Python CLI.
 
 ## Quick start
 
@@ -30,7 +68,7 @@ sudo packetforge monitor -i eth0 --interval 2 --once
 packetforge monitor -i eth0 --stats-only
 
 # Optional privileged end-to-end test from the built source directory
-sudo python3 smoke.py
+sudo python3 scripts/smoke.py
 ```
 
 Full monitoring requires permission to load BPF programs and open a raw packet socket. Containers may deny these even as root. Use a permitted Linux host or select stats-only mode. If clang lacks a BPF target, run `make CLANG=/usr/bin/clang`.
@@ -84,4 +122,4 @@ Requires kernel XDP BPF link support and permission to load BPF and administer t
 - IPv4 and IPv6 counts require a complete base header. Protocol counts use the IPv4 protocol or IPv6 base next-header field. Extension chains, non-IP frames and unrecognized protocols appear under Other in the protocol chart.
 - Size bins use bytes visible at the XDP hook. Physical wire overhead is excluded. The link percentage is unavailable if the driver reports no speed.
 
-`make test` includes synthetic untagged, VLAN, stacked VLAN, short-frame and rate tests. On a disposable Linux test host with loopback XDP support, run `sudo python3 smoke.py --xdp` after building to verify both probes and UDP delivery.
+`make test` includes synthetic untagged, VLAN, stacked VLAN, short-frame and rate tests. On a disposable Linux test host with loopback XDP support, run `sudo python3 scripts/smoke.py --xdp` after building to verify both probes and UDP delivery.

@@ -13,7 +13,7 @@ static int read_bytes(struct __sk_buff *s, unsigned off, void *dst, unsigned n)
 #define bpf_skb_load_bytes read_bytes
 #define bpf_map_lookup_elem(map, key) (&test_counts)
 static struct counts test_counts;
-#include "probe.bpf.c"
+#include "../ebpf/packet_monitor.bpf.c"
 
 int main(void)
 {

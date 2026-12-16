@@ -1,4 +1,4 @@
-module github.com/silentkernel604/packetforge/firewall
+module github.com/silentkernel604/packetforge/cmd/packetforge/firewall
 
 go 1.22.0
 

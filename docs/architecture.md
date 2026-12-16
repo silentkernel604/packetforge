@@ -1,0 +1,15 @@
+# PacketForge architecture
+
+[Repository overview](../README.md) · [Linux networking](linux-networking.md)
+
+| Command | Kernel program | Controller |
+| --- | --- | --- |
+| packetforge monitor | [Socket filter](../ebpf/packet_monitor.bpf.c) | [Python CLI](../cmd/packetforge/packetforge.py) |
+| packetforge xdp | [Receive counter](../xdp/packet_counter.bpf.c) | Python CLI |
+| packetforge-fw | [Lab firewall](../xdp/firewall.bpf.c) | [Go controller](../cmd/packetforge/firewall/main.go) |
+
+The Python commands load separate objects through libbpf. Each program stores per-CPU counts in a map. Python reads snapshots and calculates changes over elapsed time. The socket monitor also reads device and host counters. Its stats-only option skips BPF loading.
+
+The Go controller embeds the compiled firewall, validates a rules file and publishes a lookup table. Each incoming frame receives a pass or drop decision. The firewall and analyzer each require the XDP attachment on their chosen interface. Run them on separate interfaces or at different times.
+
+Run `make test` for the monitors and `make test-firewall` for the [firewall](../cmd/packetforge/firewall/README.md). These targets work without attaching programs. The [smoke test](../scripts/smoke.py) requires kernel privileges.

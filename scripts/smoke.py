@@ -1,5 +1,8 @@
 """Optional privileged integration test on local loopback."""
 import socket
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cmd" / "packetforge"))
 from packetforge import attach, delta, WIDTH
 
 with attach("lo") as read, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
@@ -13,7 +16,6 @@ with attach("lo") as read, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s
     print("Loopback UDP observed by eBPF")
 
 # Explicit opt-in because XDP attaches to the device itself.
-import sys
 if "--xdp" in sys.argv:
     from packetforge import XDP_WIDTH
     with attach("lo", xdp=True) as read, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:

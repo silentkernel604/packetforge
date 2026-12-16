@@ -1,5 +1,5 @@
 #include <assert.h>
-#include "filter.c"
+#include "../xdp/firewall.bpf.c"
 
 int main(void)
 {

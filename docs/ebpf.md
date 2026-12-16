@@ -31,14 +31,14 @@ Read        dashboard ← interval calculation ← map lookup
 A **hook** is a place where Linux can invoke a program. A **map** is a kernel-managed data structure that can outlive a single invocation. Together they answer two questions. When should the code run? What should it remember?
 
 1. **Build.** The [Makefile](../Makefile) runs Clang with `-target bpf`. The object contains instructions, map definitions and metadata. It needs a loader to run.
-2. **Load.** The [Python loader](../packetforge.py) calls libbpf. It opens the object, creates maps and asks Linux to load the program through the BPF system call.
+2. **Load.** The [Python loader](../cmd/packetforge/packetforge.py) calls libbpf. It opens the object, creates maps and asks Linux to load the program through the BPF system call.
 3. **Verify.** The kernel checks paths through the program, tracking pointer types, memory bounds and permitted helper calls. On supported systems a just-in-time compiler translates accepted instructions into native machine code. Verification does not establish that a counter measures the intended thing.
 4. **Attach.** The program type determines its input and the meaning of its return value. PacketForge uses a socket filter for `monitor` and the [XDP receive hook](xdp.md) for `xdp`.
 5. **Measure.** A separate set of counters for each CPU reduces contention. Python reads all CPU values for map key zero and subtracts the previous sample. PacketForge does not pin its objects, so closing the last references releases them.
 
 ### Follow a UDP packet
 
-In [probe.bpf.c](../probe.bpf.c), `observe()` receives a socket buffer context called `__sk_buff`. The helper `bpf_skb_load_bytes` reads selected header bytes. For a 100-byte IPv4 packet observation with protocol number 17, the current CPU increments both the UDP counter and the 65–128 byte bin.
+In [packet_monitor.bpf.c](../ebpf/packet_monitor.bpf.c), `observe()` receives a socket buffer context called `__sk_buff`. The helper `bpf_skb_load_bytes` reads selected header bytes. For a 100-byte IPv4 packet observation with protocol number 17, the current CPU increments both the UDP counter and the 65–128 byte bin.
 
 The socket filter returns zero. This keeps the observer's copy out of its socket queue. The original traffic continues normally. **Return values depend on the hook.** The XDP program explicitly returns `XDP_PASS` to continue processing.
 

@@ -52,7 +52,7 @@ PacketForge uses libbpf's default XDP attachment mode. To check what Linux selec
 
 Consider a 100-byte Ethernet frame with a single visible VLAN tag, an IPv6 header and UDP data.
 
-1. In [xdp.bpf.c](../xdp.bpf.c), `analyze()` reads the packet boundaries from `struct xdp_md`. The pointer `data_end` marks the first byte beyond the accessible region.
+1. In [packet_counter.bpf.c](../xdp/packet_counter.bpf.c), `analyze()` reads the packet boundaries from `struct xdp_md`. The pointer `data_end` marks the first byte beyond the accessible region.
 2. The parser checks that the 14-byte Ethernet header fits before reading its EtherType. A value of `0x8100` identifies a VLAN tag. The parser checks four more bytes and reads the inner EtherType.
 3. The inner value `0x86DD` identifies IPv6. After checking the 40-byte base header and version, the parser reads Next Header. A value of 17 identifies UDP.
 4. The current CPU adds 100 bytes and records one observation in each of four categories — IPv6, UDP, single tag and 65–128 bytes. **These four observations describe one frame.** Adding across charts would count it four times.
@@ -66,7 +66,7 @@ After [installation](../README.md#quick-start), choose an Ethernet interface wit
 sudo packetforge xdp -i eth0 --interval 2 --once
 ```
 
-If the counters increase by 20,000 frames and 15,000,000 bytes over exactly two seconds, the [dashboard](../packetforge.py) reports **10,000 packets/s**, **7,500,000 bytes/s** and **60 Mbps**. On a 1 Gbps link, estimated receive utilization is **6%**. This estimate excludes physical wire overhead.
+If the counters increase by 20,000 frames and 15,000,000 bytes over exactly two seconds, the [dashboard](../cmd/packetforge/packetforge.py) reports **10,000 packets/s**, **7,500,000 bytes/s** and **60 Mbps**. On a 1 Gbps link, estimated receive utilization is **6%**. This estimate excludes physical wire overhead.
 
 ### What the counters can miss
 
