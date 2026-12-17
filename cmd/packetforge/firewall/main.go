@@ -229,7 +229,14 @@ func run() error {
 	}
 }
 
+var version = "development"
+var revision = "unknown"
+
 func main() {
+	if len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "version") {
+		fmt.Printf("PacketForge v%s (%s)\n", version, revision)
+		return
+	}
 	if err := run(); err != nil {
 		log.Fatal(err)
 	}

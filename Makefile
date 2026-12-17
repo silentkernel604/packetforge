@@ -1,3 +1,8 @@
+VERSION := $(shell cat VERSION)
+COMMIT := $(shell cat COMMIT 2>/dev/null || git rev-parse HEAD 2>/dev/null || echo unknown)
+BUILD_FLAGS := -X main.version=$(VERSION) -X main.revision=$(COMMIT)
+LIB := $(DESTDIR)$(PREFIX)/lib/packetforge
+BIN := $(DESTDIR)$(PREFIX)/bin
 CLANG ?= clang
 PREFIX ?= /usr/local
 INCLUDES = -I/usr/include/$(shell cc -dumpmachine) $(CPPFLAGS)
@@ -14,12 +19,19 @@ $(all_objects):
 
 .PHONY: install test
 install: all
-	install -Dm755 cmd/packetforge/packetforge.py $(DESTDIR)$(PREFIX)/lib/packetforge/packetforge
-	install -m644 cmd/packetforge/drops.bpf.o cmd/packetforge/pf_inventory.py cmd/packetforge/pf_drops.py $(DESTDIR)$(PREFIX)/lib/packetforge/
-	install -Dm644 cmd/packetforge/probe.bpf.o $(DESTDIR)$(PREFIX)/lib/packetforge/probe.bpf.o
-	install -Dm644 cmd/packetforge/xdp.bpf.o $(DESTDIR)$(PREFIX)/lib/packetforge/xdp.bpf.o
-	install -d $(DESTDIR)$(PREFIX)/bin
-	ln -sfn ../lib/packetforge/packetforge $(DESTDIR)$(PREFIX)/bin/packetforge
+	python3 -I scripts/install.py install "$(DESTDIR)$(PREFIX)" "$(COMMIT)"
+
+.PHONY: uninstall clean doctor
+uninstall:
+	python3 -I scripts/install.py uninstall "$(DESTDIR)$(PREFIX)"
+
+doctor: all
+	python3 -I cmd/packetforge/packetforge.py doctor
+
+clean:
+	rm -f $(all_objects) test_probe test_xdp dpdk/packetforge-dpdk dashboard/packetforge-dashboard
+	rm -f cmd/packetforge/firewall/filter.o cmd/packetforge/firewall/test_filter cmd/packetforge/firewall/packetforge-fw
+	rm -rf dashboard/dist
 
 test: all
 	$(CC) -O2 $(INCLUDES) tests/test_probe.c -o test_probe
@@ -41,8 +53,8 @@ DPDK_LIBS ?= $(shell pkg-config --libs libdpdk)
 .PHONY: dpdk test-dpdk
 dpdk: dpdk/packetforge-dpdk
 
-dpdk/packetforge-dpdk: dpdk/main.c dpdk/forwarder.c dpdk/statistics.c dpdk/forwarder.h
-	$(CC) -std=gnu11 -O3 -Wall -Wextra $(CFLAGS) $(DPDK_CFLAGS) $(filter %.c,$^) -o $@ $(LDFLAGS) $(DPDK_LIBS)
+dpdk/packetforge-dpdk: VERSION dpdk/main.c dpdk/forwarder.c dpdk/statistics.c dpdk/forwarder.h
+	$(CC) -DPF_VERSION='"$(VERSION)"' -DPF_COMMIT='"$(COMMIT)"' -std=gnu11 -O3 -Wall -Wextra $(CFLAGS) $(DPDK_CFLAGS) $(filter %.c,$^) -o $@ $(LDFLAGS) $(DPDK_LIBS)
 
 test-dpdk: dpdk
 	python3 tests/dpdk_pcap.py
@@ -53,7 +65,7 @@ test-benchmarks:
 
 .PHONY: dashboard test-dashboard
 dashboard:
-	cd dashboard && npm ci && npm run build && go build -o packetforge-dashboard .
+	cd dashboard && npm ci && npm run build && go build -ldflags "$(BUILD_FLAGS)" -o packetforge-dashboard .
 
 test-dashboard: dashboard
 	cd dashboard && go test ./...

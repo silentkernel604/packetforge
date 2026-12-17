@@ -199,7 +199,7 @@ func (s *server) state(w http.ResponseWriter, r *http.Request) {
 	s.Lock()
 	defer s.Unlock()
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"rows": rows, "smoke_rows": smoke, "status": s.status, "enabled": len(s.args) > 0, "target": strings.Join(s.args, " ")})
+	json.NewEncoder(w).Encode(map[string]any{"version": version, "commit": revision, "rows": rows, "smoke_rows": smoke, "status": s.status, "enabled": len(s.args) > 0, "target": strings.Join(s.args, " ")})
 }
 func (s *server) metrics(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
@@ -250,7 +250,14 @@ func (s *server) live(w http.ResponseWriter, r *http.Request) {
 	w.Write(data)
 }
 
+var version = "development"
+var revision = "unknown"
+
 func main() {
+	if len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "version") {
+		fmt.Printf("PacketForge v%s (%s)\n", version, revision)
+		return
+	}
 	root := flag.String("results", "results", "directory of benchmark trials")
 	port := flag.Int("port", 8787, "loopback port")
 	flag.Parse()

@@ -84,3 +84,16 @@ class DropTests(unittest.TestCase):
         self.assertEqual(result["nic_missed"], {"0/stats/imissed":5})
         self.assertEqual(result["rx_queue_drops"], {"0/xstats/rx_q0_dropped":6})
         self.assertIn("n/a", drops.render(result))
+
+
+class DoctorTests(unittest.TestCase):
+    def test_required_and_optional(self):
+        import pf_doctor
+        with patch("pf_doctor.ctypes.util.find_library",return_value=None), patch("pf_doctor.command",return_value=None):
+            report,code = pf_doctor.diagnose("dpdk")
+            self.assertEqual(code,1)
+            self.assertEqual(report["status"],"BLOCKED")
+            with patch("pathlib.Path.is_file",return_value=True):
+                report,code = pf_doctor.diagnose("monitor")
+                self.assertEqual(code,0)
+                self.assertEqual(report["status"],"REVIEW")

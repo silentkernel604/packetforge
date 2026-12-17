@@ -6,7 +6,7 @@ A Go controller loads an embedded eBPF program on one Linux receive interface. T
 
 ## Build and validate
 
-Use Linux with XDP BPF link support, Go 1.22 or newer, Make, a C compiler, Clang with the BPF target, Linux headers and libbpf development headers. From the repository root:
+Use Linux with XDP BPF link support, Go 1.25 or newer (use the current patched stable toolchain), Make, a C compiler, Clang with the BPF target, Linux headers and libbpf development headers. From the repository root:
 
 ```sh
 cd cmd/packetforge/firewall

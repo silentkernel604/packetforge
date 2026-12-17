@@ -174,7 +174,16 @@ def render_xdp(name, speed, before, after):
 
 def main():
     cli = argparse.ArgumentParser(prog="packetforge")
+    from pf_version import version
+    cli.add_argument("--version", action="store_true")
+    if sys.argv[1:] in (["version"],["--version"]):
+        print(version())
+        return
     commands = cli.add_subparsers(required=True, dest="command")
+    commands.add_parser("version",help="display version and build metadata")
+    doctor = commands.add_parser("doctor",help="read-only prerequisite checks")
+    doctor.add_argument("--json",action="store_true")
+    doctor.add_argument("--profile",choices=["all","monitor","benchmark","xdp","dpdk"],default="all")
     inspect = commands.add_parser("inspect", help="discover local hardware and kernel settings")
     inspect.add_argument("--output", type=Path, help="save inventory as JSON")
     drops = commands.add_parser("drops", help="device and host packet drop analysis")
@@ -188,6 +197,9 @@ def main():
     drops.add_argument("--stats-only", action="store_true", help="skip kernel tracing")
     monitor.add_argument("--stats-only", action="store_true", help="skip privileged eBPF metrics")
     args = cli.parse_args()
+    if args.command == "doctor":
+        from pf_doctor import doctor
+        sys.exit(doctor(args))
     if args.command == "inspect":
         text = json.dumps(inventory(), indent=2)
         if args.output:

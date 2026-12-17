@@ -131,6 +131,10 @@ static int configure(uint16_t port, struct rte_mempool *pool)
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && (!strcmp(argv[1], "--version") || !strcmp(argv[1], "version"))) {
+        printf("PacketForge v%s (%s)\n", PF_VERSION, PF_COMMIT);
+        return 0;
+    }
     int used = rte_eal_init(argc, argv);
     if (used < 0) return 1;
     int status = 1;
