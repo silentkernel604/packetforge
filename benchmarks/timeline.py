@@ -24,7 +24,7 @@ class Timeline:
 
     def record(self, current, live=True):
         values = interval(self.previous, current)
-        row = dict(run_id=self.run_id, arch=self.args.arch, profile=self.args.profile,
+        row = dict(requested_s=self.period,run_id=self.run_id, arch=self.args.arch, profile=self.args.profile,
                    loopback=self.args.loopback, timestamp=time.time(),
                    elapsed_s=current["time"]-self.origin, **values)
         data = json.dumps(row, separators=(",", ":"))

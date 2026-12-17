@@ -8,6 +8,7 @@ import (
 )
 
 type rawMeasurement struct {
+	TxPPS    map[string]*float64         `json:"tx_pps_by_port"`
 	Received *count                      `json:"received"`
 	Sent     *count                      `json:"sent"`
 	Frames   map[string]count            `json:"frame_counts"`
@@ -90,10 +91,13 @@ func (t Trial) measurement(data []byte) bool {
 		if len(sizes) == 3 {
 			length, weight = 7*84+4*614+1538, 12
 		}
-		if t.PPS != 100000000**r.Percent*weight/(8*length) {
+		if t.PPS != 100000000*(*r.Percent)*weight/(8*length) {
 			return false
 		}
 	} else if r.Percent != nil || t.PPS < 120 || t.PPS > 12000 || t.Seconds > 60 {
+		return false
+	}
+	if (r.Tx != nil && len(r.Tx) != directions) || (r.Rates != nil && len(r.Rates) != directions) || (r.TxPPS != nil && len(r.TxPPS) != directions) {
 		return false
 	}
 	sent, received := t.Sent, t.Received
@@ -104,11 +108,14 @@ func (t Trial) measurement(data []byte) bool {
 		}
 		sent -= n
 		received -= d
-		if high {
-			k := strconv.Itoa(i)
+		k := strconv.Itoa(i)
+		if r.TxPPS != nil && !matches(r.TxPPS[k], float64(n)/seconds) {
+			return false
+		}
+		if high || r.Tx != nil {
 			bytes, ok := histogram(r.Tx[k], sizes, n)
 			wire := (bytes + float64(n)*20) * 8 / seconds / 1e9
-			if !ok || !matches(r.Rates[k], wire) || math.Abs(wire/(float64(*r.Percent)/10)-1) > 0.005 {
+			if !ok || ((high || r.Rates != nil) && !matches(r.Rates[k], wire)) || (high && math.Abs(wire/(float64(*r.Percent)/10)-1) > 0.005) {
 				return false
 			}
 			if directions == 1 {
@@ -118,6 +125,8 @@ func (t Trial) measurement(data []byte) bool {
 					}
 				}
 			}
+		} else if r.Rates != nil && (len(sizes) != 1 || !matches(r.Rates[k], float64(n)*float64(sizes[0]+20)*8/seconds/1e9)) {
+			return false
 		}
 	}
 	bytes, ok := histogram(r.Frames, sizes, t.Received)

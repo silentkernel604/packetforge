@@ -110,6 +110,9 @@ func (t Trial) validProfile() bool {
 }
 
 func (t *Trial) accept(data []byte) bool {
+	if t.Monitoring != "" && t.Monitoring != "minimal" && t.Monitoring != "standard" && t.Monitoring != "detailed" {
+		return false
+	}
 	if t.Time <= 0 || t.Gbps == nil || *t.Gbps < 0 || (t.Load != nil && !*t.Load) {
 		return false
 	}

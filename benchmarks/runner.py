@@ -25,6 +25,7 @@ from forwarding import forward, verify
 from timeline import monitor
 from metrics import metrics, snapshot, telemetry
 from pf_inventory import inventory, fingerprint
+from pf_version import VERSION as APP_VERSION
 from packetforge import attach
 import pf_drops
 from traffic import MATRIX, TCP, flow_count, iperf, trex
@@ -215,11 +216,12 @@ def compare(paths):
             key += (row.get("mode","functional"),row.get("flows",8 if row["profile"]=="multiple" else 1),
                     row.get("tcp_mbps",10 if row["engine"]=="iperf3" else None))
             key += (report.get("rxq"), report.get("workers") or report.get("rxq"))
+            key += (row.get("monitoring","legacy"),APP_VERSION)
             groups.setdefault(key, {}).setdefault(row["arch"], []).append(row)
     if len(fingerprints)>1:
         print("WARNING: different hardware configuration fingerprints",file=sys.stderr)
     output = csv.writer(sys.stdout)
-    output.writerow(["engine","profile","seconds","pps","mode","flows","tcp_mbps","rxq","pollers_or_rxq","metric",*ARCH])
+    output.writerow(["engine","profile","seconds","pps","mode","flows","tcp_mbps","rxq","pollers_or_rxq","monitoring","exporter_version","metric",*ARCH])
     for key, arches in groups.items():
         detailed = sorted({k for rows in arches.values() for row in rows for k in row if "/" in k})
         for field in ("samples", *FIELDS, *detailed):

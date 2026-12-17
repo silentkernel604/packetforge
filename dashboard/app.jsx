@@ -351,7 +351,7 @@ function TrialDetails({ rows }) {
         {num(row.gbps, 6)} Gbps ·{" "}
         {row.loss_pct == null
           ? "Frame loss unavailable"
-          : (row.sent - row.received).toLocaleString() +
+          : (row.sent - (row.received ?? 0)).toLocaleString() +
             " lost (" +
             num(row.loss_pct, 4) +
             "%)"}{" "}

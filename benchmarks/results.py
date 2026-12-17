@@ -34,6 +34,18 @@ def valid_xdp(row):
 def validate(row):
     if not isinstance(row, dict):
         raise ValueError("expected a trial object")
+    if row.get("status","completed") not in ("completed","inconclusive"):
+        raise ValueError("incomplete measurement")
+    if any(k in row and type(row[k]) is not bool for k in ("load_met","rss_stable")):
+        raise ValueError("invalid evidence flag")
+    if row.get("monitoring","detailed") not in ("minimal","standard","detailed"):
+        raise ValueError("unknown monitoring profile")
+    if "interfaces" in row and (not isinstance(row["interfaces"],list)
+                               or not all(isinstance(v,str) for v in row["interfaces"])):
+        raise ValueError("invalid interfaces")
+    for key in ("tx_pps_by_port","tx_wire_gbps_by_port","tx_frame_counts","queue_validation"):
+        if key in row and not isinstance(row[key],dict):
+            raise ValueError(f"invalid {key}")
     if row.get("arch") == "xdp" and not valid_xdp(row):
         raise ValueError("unverified XDP sample")
     profile = row.get("profile")
@@ -108,20 +120,30 @@ def measurement(r):
         return False
     if not high and (pct is not None or not 120<=r["pps"]<=12000 or seconds>60):
         return False
+    ports = {str(i) for i in range(directions)}
+    for key in ("tx_frame_counts","tx_pps_by_port","tx_wire_gbps_by_port"):
+        if key in r and set(r[key]) != ports:
+            return False
     met = True
     for i,n in enumerate(tx):
         if abs(n/(seconds*r["pps"])-1) > 0.005:
             met = False
-        if high:
+        if "tx_pps_by_port" in r and not close(r["tx_pps_by_port"][str(i)],n/seconds):
+            return False
+        if high or "tx_frame_counts" in r:
             frames = r.get("tx_frame_counts",{}).get(str(i))
             if (not isinstance(frames,dict) or set(frames)!=sizes or
                     not counts(list(frames.values()),len(sizes),0) or sum(frames.values())!=n
                     or (directions==1 and any(hist[k]>frames[k] for k in hist))):
                 return False
             wire = sum((int(k)+20)*v for k,v in frames.items())*8/seconds/1e9
-            if not close(r.get("tx_wire_gbps_by_port",{}).get(str(i)),wire):
+            if (high or "tx_wire_gbps_by_port" in r) and not close(r.get("tx_wire_gbps_by_port",{}).get(str(i)),wire):
                 return False
-            met &= abs(wire/(pct/10)-1)<=0.005
+            if high:
+                met &= abs(wire/(pct/10)-1)<=0.005
+        elif "tx_wire_gbps_by_port" in r:
+            if len(sizes)!=1 or not close(r["tx_wire_gbps_by_port"][str(i)],n*(int(next(iter(sizes)))+20)*8/seconds/1e9):
+                return False
     return r.get("load_met", True if not high else None) is met
 
 

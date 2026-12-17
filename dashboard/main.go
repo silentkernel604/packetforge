@@ -277,6 +277,7 @@ func (s *server) metrics(w http.ResponseWriter, r *http.Request) {
 		labels := fmt.Sprintf("arch=%q,profile=%q,engine=%q,seconds=\"%d\",pps=\"%d\"", t.Arch, t.Profile, t.Engine, t.Seconds, t.PPS)
 		labels += fmt.Sprintf(",mode=%q,flows=\"%d\",tcp_mbps=\"%d\"", t.Mode, t.Flows, t.TCP)
 		labels += fmt.Sprintf(",rxq=\"%d\",workers=\"%d\"", t.Queue.RXQ, t.Queue.Workers)
+		labels += fmt.Sprintf(",monitoring=%q", t.Monitoring)
 		labels += fmt.Sprintf(`,loopback="%t"`, t.Loopback)
 		latest[labels] = t
 	}
@@ -301,7 +302,7 @@ func (s *server) metrics(w http.ResponseWriter, r *http.Request) {
 
 // Only publish recent, in-progress hardware samples, never trial scores.
 func (s *server) live(w http.ResponseWriter, r *http.Request) {
-	newest := time.Now().Add(-3 * time.Second)
+	newest := time.Now().Add(-21 * time.Second)
 	data := []byte("null")
 	filepath.WalkDir(s.root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.Name() != "hardware.live" || !d.Type().IsRegular() {
@@ -310,7 +311,12 @@ func (s *server) live(w http.ResponseWriter, r *http.Request) {
 		info, err := d.Info()
 		if err == nil && info.ModTime().After(newest) {
 			if b, err := os.ReadFile(path); err == nil && json.Valid(b) {
-				newest, data = info.ModTime(), b
+				var sample struct {
+					Requested float64 `json:"requested_s"`
+				}
+				if json.Unmarshal(b, &sample) == nil && time.Since(info.ModTime()).Seconds() <= max(3, 2*min(sample.Requested, 10)) {
+					newest, data = info.ModTime(), b
+				}
 			}
 		}
 		return nil
