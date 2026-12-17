@@ -46,9 +46,19 @@ Run from the built source tree with libbpf 1.x, iproute2 and permission to load 
 
 Before **each** timed trial, PacketForge runs a separate two-second bidirectional check using the same traffic tool. TRex must report received packets on the opposite port in both directions. The TCP check requires positive receiver bytes for both streams. Both ingress counters must advance under the expected program ID. This check is outside the measurement window.
 
-During the measured trial, a unidirectional TRex workload requires endpoint delivery and a redirect increase on at least one ingress. Bidirectional TRex and TCP tests require both ingress counters to advance, including TCP return traffic. Every requested direction must report delivery. A failed check aborts the run before writing that trial. Existing completed trials remain intact.
+List the TRex port 0 or iperf3 client side **first** in `--interfaces`. The second interface faces port 1 or the server. Rebuild the XDP object with `make` after upgrading. The forwarder now counts both packets and frame bytes.
 
-JSON records contain `xdp_validation.preflight` and `xdp_validation.trial` with the program ID, attachment modes, redirect deltas in interface order and endpoint delivery counts (TRex packets or iperf3 bytes). The comparison CLI rejects legacy XDP trials without evidence, and the dashboard skips them. Use dedicated links and confirm endpoint routing. Background traffic can also advance redirect counters. Compare like attachment modes on the same hardware.
+- TRex requires positive delivery in every active direction. For each direction, received packets must be at most the redirect count and redirects must be at most the transmitted count. A one-way trial requires zero reverse redirects. The trial totals must match the per-direction evidence.
+- TCP requires redirects in both directions, including ACK traffic. Each data direction must carry at least the receiver's reported payload bytes in redirected frames. The counters include headers and retransmissions.
+- Both stages require the same positive program ID and two unchanged attachment modes. A failed check prevents publication of that trial. The comparison CLI rejects invalid XDP evidence and the dashboard excludes it from the API and Prometheus.
+
+Use isolated ports. Aggregate counters can detect inconsistent measurements but cannot identify individual flows or prove that every redirect succeeded. Background traffic can invalidate a clean run or mask loss. Verify cabling and routing independently.
+
+## Trial schema
+
+Completed trial JSON uses [schema version 1](trial-v1.schema.json). See the [example XDP trial](../tests/xdp-trial-v1.json). The schema describes each trial file. Capacity summaries and hardware interval streams are separate formats. The writer and both readers also check relationships between fields, including per-direction attribution. Unknown or malformed versions are rejected. Unversioned records retain legacy defaults and must still pass the current evidence checks. Rerun historical XDP measurements missing per-direction offers or TCP byte counters.
+
+`flows` counts simultaneous streams **per active direction**. The runner uses the same value for iperf3 parallelism and trial metadata. TCP single and bidirectional use one stream per direction. TCP multiple uses four. Readers correct the old TCP multiple value of one in memory, leaving source files untouched.
 
 ## TCP goodput
 
@@ -85,7 +95,7 @@ Each sample records `rss` by port. PacketForge DPDK exports supported, requested
 
 For `multiple`, inspect `queue_validation` in the raw JSON. It identifies the busiest measured ingress, received counts, percentage shares, active queues and DPDK worker totals. The runner uses per-queue software counts from the forwarder's RX bursts or recognized Linux driver RX packet counters. Hardware totals stay separate to avoid double counting.
 
-The comparison policy requires complete counters, unchanged configuration, at least two queues and every queue active. Each share must fall between half and twice the equal share. For four queues that means 12.5–50% each. The main ingress must account for 90–110% of generated packets and other measured ports together at most 10%. DPDK also requires multiple polling workers. These are screening thresholds. They cannot prove CPU affinity, NIC hash quality or the cause of skew. Substantial packet loss can make the check inconclusive.
+Every configured port must supply one RX packet counter per queue, including explicit zeros on idle secondary ports. Missing counters make a trial ineligible. The dashboard and CLI recheck saved counters before using older reports. The comparison policy requires unchanged configuration, at least two queues and every queue active. Each share must fall between half and twice the equal share. For four queues that means 12.5–50% each. The main ingress must account for 90–110% of generated packets and other measured ports together at most 10%. DPDK also requires multiple polling workers. These are screening thresholds. They cannot prove CPU affinity, NIC hash quality or the cause of skew. Substantial packet loss can make the check inconclusive.
 
 Missing evidence, single-queue baselines and failed checks remain in the raw files for diagnosis. The CSV and dashboard omit those multi-flow trials. Capacity search stops with `inconclusive_queues`. Comparisons group by RX queues and separate DPDK configurations with fewer polling workers than queues. Linux queue count is not a measurement of active CPUs. Check interrupts and per-core utilization separately.
 

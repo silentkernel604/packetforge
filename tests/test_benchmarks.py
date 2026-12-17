@@ -89,7 +89,7 @@ class BenchmarkTests(unittest.TestCase):
             for i,arch in enumerate(("linux","linux","xdp","dpdk")):
                 row = dict(engine="trex", profile="64", seconds=5, pps=1000, arch=arch, gbps=i)
                 if arch == "xdp":
-                    row["xdp_validation"] = {"preflight":{"redirects":[10,10]}, "trial":{"redirects":[20,0]}}
+                    row = dict(json.loads(Path(__file__).with_name("xdp-trial-v1.json").read_text()), gbps=i)
                 (Path(td)/f"{i}.json").write_text(json.dumps(row))
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
@@ -148,9 +148,9 @@ class BenchmarkTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "forward",
                                     return_value=contextlib.nullcontext(lambda: next(observations))))
                 stack.enter_context(patch.object(runner, "trex", side_effect=lambda *_:
-                                    contextlib.nullcontext(lambda: {"delivered":[10, 10]})))
+                                    contextlib.nullcontext(lambda: {"delivered":[10, 10], "offered":[10, 10]})))
                 stack.enter_context(patch.object(runner, "measure",
-                                    return_value={"delivered":[10, 10], "gbps":0.001}))
+                                    return_value={"delivered":[10, 10], "offered":[10, 10], "sent":20, "received":20, "gbps":0.001}))
                 if valid:
                     runner.run(args, ["bidirectional"])
                 else:
@@ -298,3 +298,87 @@ class QueueTests(unittest.TestCase):
         def run(pct,trial):
             return {"load_met":True, "queue_validation":self.evaluate([100,0,0,0])}
         self.assertEqual(search("multiple",50,2,run)["status"],"inconclusive_queues")
+
+    def test_secondary_port_must_be_complete(self):
+        from rss import distribution
+        for source in ("driver", "polled"):
+            cfg = {"a": {"rxq": 2}, "b": {"rxq": 2}}
+            nic = {f"a/{source}/rx_q{i}_packets": 50 for i in range(2)}
+            for value in (None, 0, 35):
+                if value is not None:
+                    nic[f"b/{source}/rx_q0_packets"] = value
+                self.assertEqual(distribution(cfg, nic, 100)["status"], "incomplete_counters")
+            nic[f"b/{source}/rx_q1_packets"] = 0
+            self.assertEqual(distribution(cfg, nic, 100)["status"], "traffic_mismatch")
+            nic[f"b/{source}/rx_q0_packets"] = 0
+            self.assertTrue(distribution(cfg, nic, 100)["eligible"])
+
+
+class ResultTests(unittest.TestCase):
+    def setUp(self):
+        self.row = json.loads(Path(__file__).with_name("xdp-trial-v1.json").read_text())
+
+    def test_published_schema(self):
+        try:
+            from jsonschema import Draft202012Validator
+        except ImportError:
+            self.skipTest("install jsonschema to check the published schema")
+        schema = json.loads((Path(runner.__file__).parent/"trial-v1.schema.json").read_text())
+        Draft202012Validator.check_schema(schema)
+        validator = Draft202012Validator(schema)
+        validator.validate(self.row)
+        self.assertFalse(validator.is_valid(dict(self.row, schema_version=2)))
+        self.assertFalse(validator.is_valid(dict(self.row, xdp_validation={})))
+
+    def test_version(self):
+        runner.validate(self.row)
+        for version in (True, 0, 2, None, "1"):
+            with self.assertRaisesRegex(ValueError, "schema version"):
+                runner.validate(dict(self.row, schema_version=version))
+        for key in ("trial", "seconds", "mode", "flows", "timestamp", "gbps", "pps"):
+            with self.assertRaises(ValueError):
+                runner.validate({k:v for k,v in self.row.items() if k != key})
+
+    def test_saved_xdp_evidence(self):
+        proof = self.row["xdp_validation"]
+        for stage in ("preflight", "trial"):
+            for value in (None, True, {}, [], *[
+                    dict(proof[stage], **change) for change in [
+                        dict(program_id=9), dict(modes=[2, 1]), dict(redirects=[1, 0]),
+                        dict(delivered=[False]), dict(offered=[]), dict(redirects=[0, 5000])]]):
+                with self.assertRaisesRegex(ValueError, "unverified"):
+                    runner.validate(dict(self.row, xdp_validation=dict(proof, **{stage: value})))
+        with self.assertRaises(ValueError):
+            runner.validate(dict(self.row, received=50))
+
+    def test_xdp_attribution(self):
+        a = dict(program_id=1, modes=[1,1], redirects=[20,30], redirect_bytes=[0,0])
+        for delta in ([1,0], [0,100], [100,1], [101,0]):
+            b = dict(a, redirects=[n+d for n,d in zip(a["redirects"], delta)])
+            with self.assertRaises(RuntimeError):
+                runner.verify(a,b,[90],False,offered=[100])
+        runner.verify(a,dict(a, redirects=[116,30]),[90],False,offered=[100])
+        b = dict(a, redirects=[120,40], redirect_bytes=[150000,640])
+        runner.verify(a,b,[140000],False,tcp=True)
+        with self.assertRaises(RuntimeError):
+            runner.verify(a,b,[160000],False,tcp=True)
+
+    def test_tcp_metadata(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from traffic import iperf
+        args = SimpleNamespace(iperf="127.0.0.1", seconds=5, client=None)
+        raw = json.dumps({"end":{"sum_received":{"bytes":10,"bits_per_second":16},
+                                 "sum_received_bidir_reverse":{"bytes":10,"bits_per_second":16},"streams":[]}})
+        for name, expected in (("tcp-single",1), ("tcp-multiple",4), ("tcp-bidirectional",1)):
+            with patch("traffic.subprocess.check_output", return_value=raw) as execute:
+                iperf(args,name)
+            cmd = execute.call_args.args[0]
+            self.assertEqual(int(cmd[cmd.index("-P")+1]), expected)
+            legacy = dict(profile=name, engine="iperf3", flows=1)
+            runner.validate(legacy)
+            self.assertEqual(legacy["flows"], expected)
+            row = dict(self.row, arch="linux", tcp_mbps=10, **legacy)
+            runner.validate(row)
+            with self.assertRaises(ValueError):
+                runner.validate(dict(row, flows=2))

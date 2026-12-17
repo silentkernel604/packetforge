@@ -3,7 +3,7 @@ import json
 import re
 from statistics import median
 
-from traffic import MATRIX, TCP
+from traffic import MATRIX, TCP, flow_count
 
 
 def rate(profile, percent):
@@ -54,7 +54,7 @@ def configure(args, names):
                 or args.client != lab.get("client") or args.iperf != lab.get("iperf")
                 or args.client == args.iperf):
             raise ValueError("TCP requires sustained mode and configured client/server pair")
-        streams = 4 if names[0] == "tcp-multiple" else 1
+        streams = flow_count(names[0])
         if not 1 <= streams*args.tcp_mbps <= ceiling*100:
             raise ValueError("TCP aggregate exceeds lab budget or is zero")
     else:

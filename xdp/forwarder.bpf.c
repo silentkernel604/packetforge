@@ -10,12 +10,13 @@ struct {
     __type(value, struct pair);
 } endpoints SEC(".maps");
 
+struct totals { __u64 packets, bytes; };
 struct {
     __uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
     __uint(max_entries, 2);
     __type(key, __u32);
-    __type(value, __u64);
-} redirects SEC(".maps");
+    __type(value, struct totals);
+} redirect_stats SEC(".maps");
 
 SEC("xdp")
 int pf_forward(struct xdp_md *ctx)
@@ -35,10 +36,14 @@ int pf_forward(struct xdp_md *ctx)
     } else {
         return XDP_PASS;
     }
-    __u64 *count = bpf_map_lookup_elem(&redirects, &key);
+    struct totals *count = bpf_map_lookup_elem(&redirect_stats, &key);
+    __u32 length = ctx->data_end - ctx->data;
     int action = bpf_redirect(dst, 0);
     /* Delivery is verified independently at the far endpoint. */
-    if (count && action == XDP_REDIRECT) (*count)++;
+    if (count && action == XDP_REDIRECT) {
+        count->packets++;
+        count->bytes += length;
+    }
     return action;
 }
 char LICENSE[] SEC("license") = "GPL";

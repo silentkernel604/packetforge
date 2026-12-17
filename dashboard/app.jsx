@@ -286,6 +286,7 @@ function App() {
   function download() {
     const lines = [
       [
+        "schema_version",
         "test_type",
         "loopback",
         "peak_ram_pct",
@@ -310,6 +311,7 @@ function App() {
         "loss_pct",
       ],
       ...subset.map((r) => [
+        r.schema_version,
         mock ? "demo" : r.loopback ? "smoke" : "forwarding",
         r.loopback,
         r.hardware?.peak_ram_pct,
@@ -449,20 +451,22 @@ function App() {
                           (r.pps
                             ? " · " + r.pps + " pps"
                             : " · " + r.tcp_mbps + " Mbps/stream") +
-                          (r.profile === "multiple"
-                            ? " · " +
-                              r.flows +
-                              " flows · " +
-                              r.queue_validation.rxq +
-                              " RX queues" +
-                              (r.queue_validation.workers &&
-                              r.queue_validation.workers !==
-                                r.queue_validation.rxq
-                                ? " · " +
-                                  r.queue_validation.workers +
-                                  " workers"
-                                : "")
-                            : "")}
+                          (r.profile === "tcp-multiple"
+                            ? " · " + r.flows + " streams"
+                            : r.profile === "multiple"
+                              ? " · " +
+                                r.flows +
+                                " flows · " +
+                                r.queue_validation.rxq +
+                                " RX queues" +
+                                (r.queue_validation.workers &&
+                                r.queue_validation.workers !==
+                                  r.queue_validation.rxq
+                                  ? " · " +
+                                    r.queue_validation.workers +
+                                    " workers"
+                                  : "")
+                              : "")}
                     </option>
                   ))}
                 </select>

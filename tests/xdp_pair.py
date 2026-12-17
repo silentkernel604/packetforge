@@ -25,6 +25,10 @@ def main():
             ip("add", port, "type", "veth", "peer", "name", peer)
             stack.callback(ip, "del", port)
             for name in [port, peer]:
+                # Keep IPv6 autoconfiguration out of exact redirect counts.
+                disable = Path("/proc/sys/net/ipv6/conf") / name / "disable_ipv6"
+                if disable.exists():
+                    disable.write_text("1")
                 ip("set", name, "up")
             # Native veth redirects need an XDP-capable receiving peer.
             stack.enter_context(attach(peer, xdp=True))
@@ -53,7 +57,7 @@ def main():
                 if data != frame or address[2] == socket.PACKET_OUTGOING:
                     raise RuntimeError("unexpected frame or direction")
                 delivered.append(1)
-            print("PASS", verify(before, sample(), delivered, True))
+            print("PASS", verify(before, sample(), delivered, True, offered=[1, 1]))
         if any(device(p).get("xdp") for p in ports):
             raise RuntimeError("forwarder still attached")
 

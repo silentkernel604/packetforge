@@ -63,10 +63,17 @@ func TestQueueEligibility(t *testing.T) {
 	s := server{root: t.TempDir()}
 	file := filepath.Join(s.root, "multi.json")
 	for _, eligible := range []string{"false", "true"} {
-		data := `{"arch":"dpdk","profile":"multiple","timestamp":1,"gbps":1.5,"queue_validation":{"rxq":4,"workers":4,"eligible":` + eligible + `}}`
+		data := `{"arch":"dpdk","profile":"multiple","timestamp":1,"gbps":1.5,"sent":100,"rss_stable":true,"rss":{"0":{"rxq":2,"workers":2},"1":{"rxq":1,"workers":1}},"nic":{"0/polled/rx_q0_packets":50,"0/polled/rx_q1_packets":50,"1/polled/rx_q0_packets":0},"queue_validation":{"port":"0","rxq":2,"workers":2,"eligible":` + eligible + `}}`
 		os.WriteFile(file, []byte(data), 0600)
 		if (len(s.trials()) == 1) != (eligible == "true") {
 			t.Fatal("wrong queue eligibility")
+		}
+		missing := strings.Replace(data, `,"1/polled/rx_q0_packets":0`, "", 1)
+		if err := os.WriteFile(file, []byte(missing), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if len(s.trials()) != 0 {
+			t.Fatal("accepted incomplete secondary port")
 		}
 	}
 }
@@ -124,5 +131,66 @@ func TestLiveExpiry(t *testing.T) {
 		if err := os.Chtimes(path, stale, stale); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestTrialEvidence(t *testing.T) {
+	s := server{root: t.TempDir()}
+	fixture, err := os.ReadFile("../tests/xdp-trial-v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(data string, want bool) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(s.root, "trial.json"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		api, metrics := httptest.NewRecorder(), httptest.NewRecorder()
+		s.state(api, nil)
+		s.metrics(metrics, nil)
+		if strings.Contains(api.Body.String(), `"arch":"xdp"`) != want || strings.Contains(metrics.Body.String(), "packetforge_gbps{") != want {
+			t.Fatalf("wrong eligibility for %s", data)
+		}
+	}
+	check(string(fixture), true)
+	for _, change := range [][2]string{
+		{`"schema_version": 1`, `"schema_version": 2`},
+		{`"schema_version": 1`, `"schema_version": null`},
+		{`"seconds": 5`, `"seconds": 0`},
+		{`"preflight":`, `"preflight": null, "unused":`},
+		{`"trial": {`, `"trial": {}, "unused": {`},
+		{`"program_id": 10`, `"program_id": 11`},
+		{`[1, 1]`, `[1, 2]`},
+		{`[240, 240]`, `[240, 0]`},
+		{`[5000, 0]`, `[5000, null]`},
+		{`[5000, 0]`, `[0, 5000]`},
+		{`[5000, 0]`, `[4999, 0]`},
+		{`[5000, 0]`, `[5001, 0]`},
+		{`"received": 5000`, `"received": 4999`},
+	} {
+		data := strings.Replace(string(fixture), change[0], change[1], 1)
+		if data == string(fixture) || !json.Valid([]byte(data)) {
+			t.Fatal(change)
+		}
+		check(data, false)
+	}
+}
+
+func TestTCPProofAndFlows(t *testing.T) {
+	e := evidence{Program: 1, Modes: []count{1, 1}, Redirects: []count{100, 10}, Bytes: []count{150000, 640}, Delivered: []count{140000}}
+	if !e.valid(true, 1) {
+		t.Fatal("valid TCP evidence")
+	}
+	e.Bytes[0] = 130000
+	if e.valid(true, 1) {
+		t.Fatal("insufficient redirected bytes")
+	}
+	s := server{root: t.TempDir()}
+	data := `{"arch":"linux","engine":"iperf3","profile":"tcp-multiple","flows":1,"timestamp":1,"gbps":1}`
+	if err := os.WriteFile(filepath.Join(s.root, "legacy.json"), []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if rows := s.trials(); len(rows) != 1 || rows[0].Flows != 4 {
+		t.Fatal(rows)
 	}
 }

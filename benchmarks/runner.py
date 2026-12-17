@@ -14,12 +14,13 @@ import time
 from contextlib import ExitStack, nullcontext
 from pathlib import Path
 
+from results import VERSION, validate
 from rss import distribution
 from modes import configure, rate, search
 from forwarding import forward, verify
 from timeline import monitor
 from metrics import metrics, snapshot
-from traffic import MATRIX, TCP, iperf, trex
+from traffic import MATRIX, TCP, flow_count, iperf, trex
 
 ROOT = Path(__file__).resolve().parents[1]
 ARCH = ("linux", "xdp", "dpdk")
@@ -68,7 +69,8 @@ def preflight(args, sample, tcp):
         with trex(test, "bidirectional") as start:
             result = start()
     if sample:
-        return verify(before, sample(), result["delivered"], True)
+        return verify(before, sample(), result["delivered"], True, tcp=tcp,
+                      offered=result.get("offered"))
     if len(result["delivered"]) != 2 or min(result["delivered"]) <= 0:
         raise RuntimeError("dedicated lab preflight failed")
     return {"delivered": result["delivered"]}
@@ -118,22 +120,25 @@ def run(args, names):
                     result = measure(run_args, probes, start)
                     if args.arch == "xdp":
                         proof = verify(before, sample(), result["delivered"],
-                                       tcp or name == "bidirectional")
+                                       name in ("bidirectional", "tcp-bidirectional"),
+                                       tcp=tcp, offered=result.get("offered"))
                         result["xdp_validation"] = dict(preflight=check, trial=proof)
                 if name == "multiple":
-                    report = distribution(result["rss"], result["nic"], result["sent"])
+                    report = distribution(result["rss"], result["nic"], result["sent"],
+                                          arch=args.arch, interfaces=args.interfaces)
                     if not result["rss_stable"]:
                         report.update(status="configuration_changed", eligible=False)
                     result["queue_validation"] = report
                     print("RX distribution:", report["status"], report.get("shares_pct"))
-                record = dict(arch=args.arch, profile=name, trial=trial, seconds=args.seconds,
+                record = dict(schema_version=VERSION, arch=args.arch, profile=name, trial=trial, seconds=args.seconds,
                               engine="iperf3" if tcp else "trex", pps=None if tcp else run_args.pps,
                               mode=mode, percent=percent, precheck=check,
-                              flows=getattr(args,"flows",8) if name=="multiple" else 1,
+                              flows=flow_count(name, getattr(args,"flows",8)),
                               tcp_mbps=args.tcp_mbps if tcp else None,
                               host=socket.gethostname(), timestamp=time.time(),
                               interfaces=args.interfaces, loopback=run_args.loopback,
                               **result)
+                validate(record)
                 (args.output/f"{prefix}-{trial}.json").write_text(json.dumps(record, indent=2))
                 print(prefix, trial, round(result["gbps"], 6), "Gbps",
                       "LOAD MISSED" if result.get("load_met") is False else "", flush=True)
@@ -160,16 +165,23 @@ def compare(paths):
             if file.name == "capacity.json":
                 continue
             row = json.loads(file.read_text())
+            try:
+                validate(row)
+            except ValueError as exc:
+                raise ValueError(f"{file}: {exc}") from exc
             report = row.get("queue_validation", {})
+            if row.get("profile") == "multiple" and report.get("eligible"):
+                report = distribution(row.get("rss"), row.get("nic"), row.get("sent"),
+                                      arch=row["arch"], interfaces=row.get("interfaces"))
+                if row.get("rss_stable") is not True:
+                    report.update(eligible=False, status="unverified_configuration")
             if row.get("profile") == "multiple" and not report.get("eligible"):
                 print(f"excluding {file}: {report.get('status', 'missing queue evidence')}", file=sys.stderr)
                 continue
             if row.get("load_met") is False:
                 print(f"excluding off-target sample {file}", file=sys.stderr)
                 continue
-            if row["arch"] == "xdp" and not all(row.get("xdp_validation", {}).get(k) for k in ("preflight", "trial")):
-                raise ValueError(f"unverified XDP sample: {file}")
-            if row.get("loopback"):
+            if row.get("loopback") or "lo" in (row.get("interfaces") or []):
                 raise ValueError("loopback smoke tests cannot be compared as forwarding results")
             for section in ("cpu_pct", "queues", "interrupts", "nic"):
                 for label, number in (row.get(section) or {}).items():

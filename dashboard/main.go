@@ -23,36 +23,43 @@ import (
 var assets embed.FS
 
 type Trial struct {
-	Loopback   bool     `json:"loopback"`
-	Interfaces []string `json:"interfaces,omitempty"`
-	Hardware   *struct {
+	Version     json.RawMessage `json:"schema_version,omitempty"`
+	TrialNumber int             `json:"trial,omitempty"`
+	Delivered   []count         `json:"delivered,omitempty"`
+	Offered     []count         `json:"offered,omitempty"`
+	Sent        count           `json:"sent,omitempty"`
+	Received    count           `json:"received,omitempty"`
+	Loopback    bool            `json:"loopback"`
+	Interfaces  []string        `json:"interfaces,omitempty"`
+	Hardware    *struct {
 		Samples int                `json:"samples"`
 		Missed  int                `json:"missed"`
 		PeakRAM float64            `json:"peak_ram_pct"`
 		PeakCPU map[string]float64 `json:"peak_cpu_pct"`
 	} `json:"hardware,omitempty"`
 	Queue struct {
-		Eligible bool `json:"eligible"`
-		RXQ      int  `json:"rxq"`
-		Workers  int  `json:"workers"`
+		Port     string `json:"port,omitempty"`
+		Eligible bool   `json:"eligible"`
+		RXQ      int    `json:"rxq"`
+		Workers  int    `json:"workers"`
 	} `json:"queue_validation"`
-	Mode       string                     `json:"mode"`
-	Flows      int                        `json:"flows"`
-	TCP        int                        `json:"tcp_mbps"`
-	Wire       *float64                   `json:"wire_gbps"`
-	Load       *bool                      `json:"load_met"`
-	Validation map[string]json.RawMessage `json:"xdp_validation,omitempty"`
-	Arch       string                     `json:"arch"`
-	Profile    string                     `json:"profile"`
-	Engine     string                     `json:"engine"`
-	Seconds    int                        `json:"seconds"`
-	PPS        int                        `json:"pps"`
-	Time       float64                    `json:"timestamp"`
-	Gbps       *float64                   `json:"gbps"`
-	Mpps       *float64                   `json:"mpps"`
-	Loss       *float64                   `json:"loss_pct"`
-	CPU        map[string]float64         `json:"cpu_pct"`
-	Sizes      map[string]int64           `json:"frame_counts"`
+	Mode       string             `json:"mode"`
+	Flows      int                `json:"flows"`
+	TCP        int                `json:"tcp_mbps"`
+	Wire       *float64           `json:"wire_gbps"`
+	Load       *bool              `json:"load_met"`
+	Validation *validation        `json:"xdp_validation,omitempty"`
+	Arch       string             `json:"arch"`
+	Profile    string             `json:"profile"`
+	Engine     string             `json:"engine"`
+	Seconds    int                `json:"seconds"`
+	PPS        int                `json:"pps"`
+	Time       float64            `json:"timestamp"`
+	Gbps       *float64           `json:"gbps"`
+	Mpps       *float64           `json:"mpps"`
+	Loss       *float64           `json:"loss_pct"`
+	CPU        map[string]float64 `json:"cpu_pct"`
+	Sizes      map[string]int64   `json:"frame_counts"`
 }
 type server struct {
 	sync.Mutex
@@ -70,10 +77,7 @@ func (s *server) trials() []Trial {
 		}
 		var t Trial
 		b, e := os.ReadFile(path)
-		if e == nil && json.Unmarshal(b, &t) == nil && t.Time > 0 && t.Gbps != nil && (t.Arch == "linux" || t.Arch == "dpdk" || (t.Arch == "xdp" && t.Validation["preflight"] != nil && t.Validation["trial"] != nil)) {
-			if (t.Load != nil && !*t.Load) || (t.Profile == "multiple" && !t.Queue.Eligible) {
-				return nil
-			}
+		if e == nil && json.Unmarshal(b, &t) == nil && t.accept(b) {
 			if t.Mode == "" {
 				t.Mode = "functional"
 			}

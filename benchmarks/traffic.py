@@ -7,10 +7,17 @@ MATRIX = json.loads((Path(__file__).parent/"profiles/matrix.json").read_text())
 TCP = ["tcp-single", "tcp-multiple", "tcp-bidirectional"]
 
 
+def flow_count(name, udp_flows=8):
+    """Parallel streams per active direction."""
+    if name == "multiple":
+        return udp_flows
+    return 4 if name == "tcp-multiple" else 1
+
+
 def streams(name, pps, flows=8):
     mix = MATRIX[name]
     weight = sum(w for _, w in mix)
-    flows = flows if name == "multiple" else 1
+    flows = flow_count(name, flows)
     for port in range(2 if name == "bidirectional" else 1):
         for size, count in mix:
             for flow in range(flows):
@@ -46,7 +53,8 @@ def summarize(stats, groups, seconds):
                 wire_gbps=(octets+20*received)*8/seconds/1e9,
                 sent=sent, received=received, gbps=octets*8/seconds/1e9,
                 mpps=received/seconds/1e6, loss_pct=100*(sent-received)/sent,
-                latency_us=latency, frame_counts=sizes, delivered=list(delivery.values()))
+                latency_us=latency, frame_counts=sizes, delivered=[delivery[p] for p in sorted(delivery)],
+                offered=[offered[p] for p in sorted(offered)])
 
 
 @contextmanager
@@ -105,7 +113,7 @@ def trex(args, name):
 
 def iperf(args, name):
     cmd = ["iperf3", "-J", "-c", args.iperf, "-t", str(args.seconds),
-           "-P", "4" if name == "tcp-multiple" else "1", "-b", f"{getattr(args, 'tcp_mbps', 10)}M"]
+           "-P", str(flow_count(name)), "-b", f"{getattr(args, 'tcp_mbps', 10)}M"]
     if name == "tcp-bidirectional":
         cmd.append("--bidir")
     if args.client:

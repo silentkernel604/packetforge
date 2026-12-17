@@ -2,14 +2,28 @@
 import re
 
 
-def distribution(config, counters, sent):
+def distribution(config, counters, sent, *, arch=None, interfaces=()):
     """Never combine multiple counter sources for a queue."""
     result = {"status": "unavailable", "eligible": False}
+    if (not isinstance(config, dict) or not isinstance(counters, dict)
+            or type(sent) is not int or sent <= 0):
+        return result
+    if arch == "dpdk":
+        if len(config) != 2:
+            return dict(result, status="incomplete_counters")
+    elif interfaces and set(config) != set(interfaces):
+        return dict(result, status="incomplete_counters")
     candidates = []
     for dev, info in config.items():
+        if not isinstance(info, dict):
+            return result
         n = info.get("rxq", 0)
-        if not n:
-            continue
+        if type(n) is not int or n < 1:
+            return dict(result, status="incomplete_counters", port=dev)
+        workers = info.get("workers")
+        if (arch == "dpdk" or workers is not None) and (
+                type(workers) is not int or not 1 <= workers <= n):
+            return dict(result, status="invalid_workers", port=dev)
         bins = {}
         for path, value in counters.items():
             port, _, key = path.partition("/")
@@ -19,13 +33,17 @@ def distribution(config, counters, sent):
             # and queue subcategories. DPDK uses our software counters only.
             m = re.fullmatch(r"(?:polled|driver)/rx[_-]?(?:queue[_-]?|q)?(\d+)[_-]packets",
                              key, re.I)
-            if m and int(m[1]) < n:
+            if m:
+                if int(m[1]) >= n or type(value) is not int or value < 0:
+                    return dict(result, status="invalid_counters", port=dev)
                 if int(m[1]) in bins:
                     return dict(result, status="ambiguous_counters")
                 bins[int(m[1])] = value
-        if len(bins) == n and sum(bins.values()):
+        if len(bins) != n:
+            return dict(result, status="incomplete_counters", port=dev)
+        if sum(bins.values()):
             candidates.append((sum(bins.values()), dev, [bins[q] for q in range(n)]))
-    if not candidates or not sent:
+    if not candidates:
         return result
     total, dev, values = max(candidates)
     n = len(values)

@@ -55,7 +55,7 @@ def forward(names):
             raise OSError(ct.get_errno(), "cannot load XDP forwarder")
         program = find(obj, b"pf_forward")
         pair = map_fd(obj, b"endpoints")
-        counts = map_fd(obj, b"redirects")
+        counts = map_fd(obj, b"redirect_stats")
         cpus = bind("libbpf_num_possible_cpus", num)()
         if not program or min(pair, counts) < 0 or cpus < 1:
             raise RuntimeError("incompatible forwarder object")
@@ -76,8 +76,8 @@ def forward(names):
                 raise OSError(ct.get_errno(), "cannot update XDP pair")
 
         def sample():
-            values = (ct.c_uint64*cpus)()
-            totals, modes = [], []
+            values = ((ct.c_uint64*2)*cpus)()
+            totals, octets, modes = [], [], []
             for slot, name in enumerate(names):
                 info = device(name)
                 xdp = info.get("xdp", {})
@@ -89,8 +89,9 @@ def forward(names):
                 modes.append(xdp.get("mode"))
                 if lookup(counts, ct.byref(ct.c_uint32(slot)), values):
                     raise OSError(ct.get_errno(), "cannot read XDP counters")
-                totals.append(sum(values))
-            return dict(program_id=program_id, modes=modes, redirects=totals)
+                totals.append(sum(v[0] for v in values))
+                octets.append(sum(v[1] for v in values))
+            return dict(program_id=program_id, modes=modes, redirects=totals, redirect_bytes=octets)
 
         sample()
         configure(indices)
@@ -98,12 +99,44 @@ def forward(names):
         yield sample
 
 
-def verify(before, after, delivered, both):
+def counts(values, size, minimum=1):
+    return (isinstance(values, list) and len(values) == size
+            and all(type(v) is int and minimum <= v <= 2**63-1 for v in values))
+
+
+def valid_stage(stage, both, tcp):
+    if not isinstance(stage, dict):
+        return False
+    packets = stage.get("redirects")
+    delivered = stage.get("delivered")
+    directions = 2 if both else 1
+    if not (counts([stage.get("program_id")], 1) and counts(stage.get("modes"), 2)
+            and max(stage["modes"]) <= 3 and counts(packets, 2, 0)
+            and counts(delivered, directions)):
+        return False
+    if tcp:
+        # ACKs also traverse the reverse link. Payload cannot exceed frame bytes.
+        octets = stage.get("redirect_bytes")
+        return (min(packets) > 0 and counts(octets, 2)
+                and all(14*n <= b <= 65535*n for n, b in zip(packets, octets))
+                and all(d <= b for d, b in zip(delivered, octets)))
+    offered = stage.get("offered")
+    return (counts(offered, directions) and (both or packets[1] == 0)
+            and all(rx <= n <= tx for rx, n, tx in zip(delivered, packets, offered)))
+
+
+def verify(before, after, delivered, both, *, tcp=False, offered=None):
     if (before["program_id"], before["modes"]) != (after["program_id"], after["modes"]):
         raise RuntimeError("XDP attachment changed")
-    changes = [b-a for a,b in zip(before["redirects"], after["redirects"])]
-    if (len(changes) != 2 or min(changes) < 0 or max(changes) == 0
-            or (both and min(changes) == 0) or not delivered or min(delivered) <= 0
-            or (both and len(delivered) != 2)):
-        raise RuntimeError("XDP traversal failed: check both ports, links and endpoint delivery")
-    return dict(after, redirects=changes, delivered=delivered)
+    proof = dict(after, delivered=delivered)
+    if not tcp:
+        proof["offered"] = offered
+    for key in ("redirects", "redirect_bytes") if tcp else ("redirects",):
+        if not all(counts(s.get(key), 2, 0) for s in (before, after)):
+            raise RuntimeError("invalid XDP counter snapshot")
+        proof[key] = [b-a for a, b in zip(before[key], after[key])]
+    if not tcp:
+        proof.pop("redirect_bytes", None)
+    if not valid_stage(proof, both, tcp):
+        raise RuntimeError("XDP traversal failed: check interface order, traffic and endpoint delivery")
+    return proof
