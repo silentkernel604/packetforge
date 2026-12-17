@@ -20,7 +20,7 @@ def main():
             proc = stack.enter_context(subprocess.Popen(cmd,stdout=subprocess.DEVNULL))
             stack.callback(proc.terminate)
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(executable_path=shutil.which("chromium") or None)
+            browser = pw.chromium.launch(executable_path=None if __import__("os").getenv("CI") else shutil.which("chromium"))
             page = browser.new_page()
             errors = []
             page.on("pageerror",lambda err: errors.append(str(err)))
