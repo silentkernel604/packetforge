@@ -1,0 +1,36 @@
+name: Prepare draft
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+  draft:
+    needs: verify
+    runs-on: ubuntu-24.04
+    environment: packetforge-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check tag and build archives
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(cat VERSION)"
+          sudo apt-get update
+          sudo apt-get install -y clang libbpf-dev python3-jsonschema
+          bash scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packetforge
+          path: dist/
+      - name: Create draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          args=(--draft --verify-tag --title "PacketForge $GITHUB_REF_NAME")
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then args+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" "${args[@]}" --notes-file dist/*/*-notes.md dist/*/*

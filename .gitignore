@@ -5,3 +5,4 @@ test_xdp
 /dpdk/packetforge-dpdk
 /results/*/
 /results/*.csv
+/dist/
