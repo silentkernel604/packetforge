@@ -22,17 +22,18 @@ import (
 var assets embed.FS
 
 type Trial struct {
-	Arch    string             `json:"arch"`
-	Profile string             `json:"profile"`
-	Engine  string             `json:"engine"`
-	Seconds int                `json:"seconds"`
-	PPS     int                `json:"pps"`
-	Time    float64            `json:"timestamp"`
-	Gbps    *float64           `json:"gbps"`
-	Mpps    *float64           `json:"mpps"`
-	Loss    *float64           `json:"loss_pct"`
-	CPU     map[string]float64 `json:"cpu_pct"`
-	Sizes   map[string]int64   `json:"frame_counts"`
+	Validation map[string]json.RawMessage `json:"xdp_validation,omitempty"`
+	Arch       string                     `json:"arch"`
+	Profile    string                     `json:"profile"`
+	Engine     string                     `json:"engine"`
+	Seconds    int                        `json:"seconds"`
+	PPS        int                        `json:"pps"`
+	Time       float64                    `json:"timestamp"`
+	Gbps       *float64                   `json:"gbps"`
+	Mpps       *float64                   `json:"mpps"`
+	Loss       *float64                   `json:"loss_pct"`
+	CPU        map[string]float64         `json:"cpu_pct"`
+	Sizes      map[string]int64           `json:"frame_counts"`
 }
 type server struct {
 	sync.Mutex
@@ -50,7 +51,7 @@ func (s *server) trials() []Trial {
 		}
 		var t Trial
 		b, e := os.ReadFile(path)
-		if e == nil && json.Unmarshal(b, &t) == nil && t.Time > 0 && t.Gbps != nil && (t.Arch == "linux" || t.Arch == "dpdk" || t.Arch == "xdp") {
+		if e == nil && json.Unmarshal(b, &t) == nil && t.Time > 0 && t.Gbps != nil && (t.Arch == "linux" || t.Arch == "dpdk" || (t.Arch == "xdp" && t.Validation["preflight"] != nil && t.Validation["trial"] != nil)) {
 			rows = append(rows, t)
 		}
 		return nil

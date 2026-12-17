@@ -20,6 +20,7 @@ def streams(name, pps):
 def summarize(stats, groups, seconds):
     sent = received = octets = 0
     sizes = {}
+    delivery = {}
     times = []
     for gid, (port, size) in groups.items():
         data = stats["flow_stats"][gid]
@@ -29,6 +30,7 @@ def summarize(stats, groups, seconds):
             raise ValueError("invalid TRex counters or no transmission")
         sent += tx
         received += rx
+        delivery[port] = delivery.get(port, 0) + rx
         octets += rx*size
         sizes[size] = sizes.get(size, 0) + rx
         avg = stats.get("latency", {}).get(gid, {}).get("latency", {}).get("average")
@@ -37,7 +39,7 @@ def summarize(stats, groups, seconds):
     latency = sum(t*n for t, n in times)/received if received and sum(n for _, n in times)==received else None
     return dict(sent=sent, received=received, gbps=octets*8/seconds/1e9,
                 mpps=received/seconds/1e6, loss_pct=100*(sent-received)/sent,
-                latency_us=latency, frame_counts=sizes)
+                latency_us=latency, frame_counts=sizes, delivered=list(delivery.values()))
 
 
 @contextmanager
@@ -90,7 +92,9 @@ def iperf(args, name):
     raw = subprocess.check_output(cmd, timeout=args.seconds+20)
     end = json.loads(raw)["end"]
     bps = end["sum_received"]["bits_per_second"]
+    delivery = [end["sum_received"]["bytes"]]
     if name == "tcp-bidirectional":
+        delivery.append(end["sum_received_bidir_reverse"]["bytes"])
         bps += end["sum_received_bidir_reverse"]["bits_per_second"]
     rtts = [s["sender"]["mean_rtt"] for s in end["streams"] if s["sender"].get("mean_rtt")]
-    return dict(gbps=bps/1e9, tcp_rtt_us=sum(rtts)/len(rtts) if rtts else None)
+    return dict(gbps=bps/1e9, delivered=delivery, tcp_rtt_us=sum(rtts)/len(rtts) if rtts else None)

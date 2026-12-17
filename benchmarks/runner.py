@@ -14,6 +14,7 @@ import time
 from contextlib import ExitStack, nullcontext
 from pathlib import Path
 
+from forwarding import forward, verify
 from metrics import metrics, snapshot
 from traffic import MATRIX, TCP, iperf, trex
 
@@ -52,19 +53,32 @@ def measure(args, probes, start):
     return {**traffic, **metrics(before, after, traffic, cycles)}
 
 
+def preflight(args, sample, tcp):
+    # Isolate validation traffic from the measurement window.
+    test = argparse.Namespace(**vars(args))
+    test.seconds, test.pps = 2, 120
+    before = sample()
+    if tcp:
+        result = iperf(test, "tcp-bidirectional")
+    else:
+        with trex(test, "bidirectional") as start:
+            result = start()
+    return verify(before, sample(), result["delivered"], True)
+
+
 def run(args, names):
     probes = {}
     with ExitStack() as stack:
         if args.arch != "dpdk":
             for dev in args.interfaces:
                 socket.if_nametoindex(dev)
-            if args.arch == "xdp" or shutil.which("ip"):
+            if args.arch == "xdp":
+                sample = stack.enter_context(forward(args.interfaces))
+            elif shutil.which("ip"):
                 for dev in args.interfaces:
                     status = json.loads(subprocess.check_output(["ip","-j","-d","link","show","dev",dev]))[0]
                     if args.arch == "linux" and status.get("xdp"):
                         raise ValueError(f"unexpected XDP attachment on {dev}")
-                    if args.arch == "xdp" and not status.get("xdp"):
-                        raise ValueError(f"no XDP attachment on {dev}")
             if not args.no_bpf:
                 sys.path.insert(0, str(ROOT/"cmd/packetforge"))
                 from packetforge import attach
@@ -75,9 +89,17 @@ def run(args, names):
         for name in names:
             for trial in range(1, args.repeat+1):
                 tcp = name in TCP
+                if args.arch == "xdp":
+                    check = preflight(args, sample, tcp)
                 context = nullcontext(lambda: iperf(args, name)) if tcp else trex(args, name)
                 with context as start:
+                    if args.arch == "xdp":
+                        before = sample()
                     result = measure(args, probes, start)
+                    if args.arch == "xdp":
+                        proof = verify(before, sample(), result["delivered"],
+                                       tcp or name == "bidirectional")
+                        result["xdp_validation"] = dict(preflight=check, trial=proof)
                 record = dict(arch=args.arch, profile=name, trial=trial, seconds=args.seconds,
                               engine="iperf3" if tcp else "trex", pps=None if tcp else args.pps,
                               host=socket.gethostname(), timestamp=time.time(),
@@ -95,6 +117,8 @@ def compare(paths):
             raise ValueError(f"no samples in {path}")
         for file in files:
             row = json.loads(file.read_text())
+            if row["arch"] == "xdp" and not all(row.get("xdp_validation", {}).get(k) for k in ("preflight", "trial")):
+                raise ValueError(f"unverified XDP sample: {file}")
             if row.get("loopback"):
                 raise ValueError("loopback smoke tests cannot be compared as forwarding results")
             for section in ("cpu_pct", "queues", "interrupts", "nic"):
@@ -130,6 +154,7 @@ def main():
     r.add_argument("--trex", type=lab_address)
     r.add_argument("--iperf", type=lab_address)
     r.add_argument("--client", type=lab_address, help="SSH address of isolated iperf3 client")
+    r.add_argument("--forward", action="store_true", help="attach the two-port XDP forwarder")
     r.add_argument("--no-bpf", action="store_true")
     r.add_argument("--seconds", type=int, default=10)
     r.add_argument("--repeat", type=int, default=3)
@@ -145,6 +170,8 @@ def main():
         return compare(args.paths)
     if not (1<=args.seconds<=60 and 1<=args.repeat<=10 and 120<=args.pps<=12000):
         parser.error("seconds 1..60, repeat 1..10, pps 120..12000")
+    if (args.arch == "xdp") != args.forward:
+        parser.error("XDP trials require explicit --forward on two isolated lab ports")
     if args.arch!="dpdk" and not args.interfaces:
         parser.error("select DUT interfaces")
     if args.iperf and ipaddress.ip_address(args.iperf).is_loopback and (

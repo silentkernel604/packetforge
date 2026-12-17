@@ -1,13 +1,13 @@
 # Comparing Linux, XDP and DPDK
 
-Run the Python controller on the device under test (DUT). Keep management traffic on a separate link. Use dedicated, isolated lab ports with no route to production. A run measures **one already configured forwarding path**. It leaves interface ownership, driver bindings and forwarding policy unchanged.
+Run the Python controller on the device under test (DUT). Keep management traffic on a separate link. Use dedicated, isolated lab ports with no route to production. A run measures **one already configured forwarding path**. It leaves driver bindings unchanged. XDP runs temporarily take over ingress on both selected lab interfaces.
 
 ```text
 TRex port 0 ─── DUT port A ── forwarding path ── DUT port B ─── TRex port 1
                    └──── Python samples local counters ────┘
 ```
 
-The Linux baseline requires a working two-port bridge. For XDP, prepare a two-port XDP forwarding program on both interfaces. The runner checks for attachments. Verify their identity and mode yourself. PacketForge's pass-through analyzer alone does not forward between ports. A bridge plus that analyzer measures a different path. For DPDK run the [two-port forwarder](../docs/dpdk.md) with telemetry enabled and promiscuous reception for peer-addressed frames.
+The Linux baseline requires a working two-port bridge. For XDP, remove the bridge and select two dedicated, up, standalone Ethernet ports. The [forwarder](../docs/xdp.md#two-port-forwarding) requires both hooks to be free. Never use management ports. For DPDK run the [two-port forwarder](../docs/dpdk.md) with telemetry enabled and promiscuous reception for peer-addressed frames.
 
 ## Profiles
 
@@ -31,12 +31,22 @@ Build the socket monitor with `make`. Linux and XDP runs use libbpf and need BPF
 
 ```sh
 python3 benchmarks/runner.py run linux --interfaces lab0 lab1 --trex 192.168.50.10 --output results/linux
-python3 benchmarks/runner.py run xdp --interfaces lab0 lab1 --trex 192.168.50.10 --output results/xdp
+python3 benchmarks/runner.py run xdp --forward --interfaces lab0 lab1 --trex 192.168.50.10 --output results/xdp
 python3 benchmarks/runner.py run dpdk --socket /var/run/dpdk/rte/dpdk_telemetry.v2 --trex 192.168.50.10 --output results/dpdk
 python3 benchmarks/runner.py compare results/linux results/xdp results/dpdk > results/frames.csv
 ```
 
 The default is three ten-second trials per profile. Use `--profiles 64 imix`, `--repeat 1`, `--seconds 5` or `--pps 1200` to narrow a run. Each output directory must be new. Completed trials survive a later failure. Verify traffic reaches the opposite port before interpreting loss.
+
+### XDP acceptance checks
+
+Run from the built source tree with libbpf 1.x, iproute2 and permission to load BPF, administer the two links and open packet sockets. The required `--forward` flag enables the forwarding attachment. The optional `--no-bpf` flag disables only the extra socket monitor.
+
+Before **each** timed trial, PacketForge runs a separate two-second bidirectional check using the same traffic tool. TRex must report received packets on the opposite port in both directions. The TCP check requires positive receiver bytes for both streams. Both ingress counters must advance under the expected program ID. This check is outside the measurement window.
+
+During the measured trial, a unidirectional TRex workload requires endpoint delivery and a redirect increase on at least one ingress. Bidirectional TRex and TCP tests require both ingress counters to advance, including TCP return traffic. Every requested direction must report delivery. A failed check aborts the run before writing that trial. Existing completed trials remain intact.
+
+JSON records contain `xdp_validation.preflight` and `xdp_validation.trial` with the program ID, attachment modes, redirect deltas in interface order and endpoint delivery counts (TRex packets or iperf3 bytes). The comparison CLI rejects legacy XDP trials without evidence, and the dashboard skips them. Use dedicated links and confirm endpoint routing. Background traffic can also advance redirect counters. Compare like attachment modes on the same hardware.
 
 ## TCP goodput
 

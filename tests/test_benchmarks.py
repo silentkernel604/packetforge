@@ -49,6 +49,8 @@ class BenchmarkTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             for i,arch in enumerate(("linux","linux","xdp","dpdk")):
                 row = dict(engine="trex", profile="64", seconds=5, pps=1000, arch=arch, gbps=i)
+                if arch == "xdp":
+                    row["xdp_validation"] = {"preflight":{"redirects":[10,10]}, "trial":{"redirects":[20,0]}}
                 (Path(td)/f"{i}.json").write_text(json.dumps(row))
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
@@ -79,3 +81,48 @@ class BenchmarkTests(unittest.TestCase):
             with self.assertRaises(ValueError), trex(args, "64"):
                 self.fail("occupied port")
             self.assertEqual(client.remove_all_streams.call_count, 1)
+
+    def test_reject_unverified_history(self):
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td)/"old.json").write_text('{"arch":"xdp"}')
+            with self.assertRaisesRegex(ValueError, "unverified"):
+                runner.compare([Path(td)])
+
+    def test_xdp_result_gate(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        def sample(a, b):
+            return dict(program_id=10, modes=[1, 1], redirects=[a, b])
+
+        for pre, result, valid in [
+            ((10, 0), (10, 10), False),
+            ((10, 10), (10, 0), False),
+            ((10, 10), (10, 10), True),
+        ]:
+            with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
+                args = SimpleNamespace(arch="xdp", interfaces=["a", "b"], no_bpf=True,
+                                       seconds=5, pps=120, repeat=1, output=Path(td)/"out")
+                observations = iter([sample(0,0), sample(*pre), sample(10,10), sample(10+result[0],10+result[1])])
+                stack.enter_context(patch.object(runner.socket, "if_nametoindex", return_value=1))
+                stack.enter_context(patch.object(runner, "snapshot"))
+                stack.enter_context(patch.object(runner, "forward",
+                                    return_value=contextlib.nullcontext(lambda: next(observations))))
+                stack.enter_context(patch.object(runner, "trex", side_effect=lambda *_:
+                                    contextlib.nullcontext(lambda: {"delivered":[10, 10]})))
+                stack.enter_context(patch.object(runner, "measure",
+                                    return_value={"delivered":[10, 10], "gbps":0.001}))
+                if valid:
+                    runner.run(args, ["bidirectional"])
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "traversal failed"):
+                        runner.run(args, ["bidirectional"])
+                self.assertEqual(len(list(args.output.glob("*.json"))), int(valid))
+
+    def test_missing_delivery_and_replaced_link(self):
+        a = dict(program_id=1, modes=[1,1], redirects=[0,0])
+        b = dict(a, redirects=[10,10])
+        with self.assertRaises(RuntimeError):
+            runner.verify(a, b, [10,0], True)
+        with self.assertRaises(RuntimeError):
+            runner.verify(a, dict(b, program_id=2), [10,10], True)

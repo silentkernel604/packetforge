@@ -1,5 +1,7 @@
 # PacketForge architecture
 
+The [XDP benchmark path](xdp.md#two-port-forwarding) uses a separate redirect program, loaded by the Python benchmark runner on two dedicated interfaces.
+
 The [DPDK forwarder](dpdk.md) runs independently in user space and requires two DPDK ports. Its build and tests are optional.
 
 [Repository overview](../README.md) · [Linux networking](linux-networking.md)

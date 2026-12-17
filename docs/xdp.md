@@ -80,3 +80,21 @@ If the counters increase by 20,000 frames and 15,000,000 bytes over exactly two 
 - [Linux kernel documentation on XDP program metadata](https://docs.kernel.org/networking/xdp-rx-metadata.html)
 - [Linux kernel documentation on XDP redirects](https://docs.kernel.org/bpf/redirect.html)
 - [XDP program type and return codes](https://docs.ebpf.io/linux/program-type/BPF_PROG_TYPE_XDP/)
+
+## Two-port forwarding
+
+The [forwarding program](../xdp/forwarder.bpf.c) connects two lab Ethernet interfaces for the lifetime of an XDP benchmark. It sends each frame unchanged to the other interface with `bpf_redirect`. The [loader](../benchmarks/forwarding.py) acquires both BPF links before enabling the pair. It holds temporary promiscuous packet socket memberships to receive frames addressed to the far peer. Cleanup disables the pair and releases those memberships and links.
+
+This path bypasses normal host delivery and may bypass host firewall rules. Use only isolated, loop-free links with matching MTUs and separate management access. There is no MAC learning, routing or loop prevention. Drivers must support XDP redirection. The program uses the kernel's default attachment mode. Mode 1 is native and mode 2 is generic.
+
+A redirect decision alone does not prove delivery. The [benchmark checks](../benchmarks/README.md#xdp-acceptance-checks) also require successful peer reception.
+
+### Test on a disposable Linux lab host
+
+Build with `make` and run `make test-benchmarks` for the unprivileged checks. With the objects built, run `sudo make test-xdp-pair` on a Linux host with veth, iproute2, util-linux, libbpf and permission to create a network namespace and load BPF.
+
+```text
+peer0 ←→ dut0  [ XDP redirect ]  dut1 ←→ peer1
+```
+
+The [integration test](../tests/xdp_pair.py) creates two virtual Ethernet pairs in a new network namespace. It checks that the loader refuses an occupied hook, sends distinct Ethernet frames both ways, checks the exact bytes at each opposite peer, verifies redirect counts and confirms cleanup. No physical ports are used.

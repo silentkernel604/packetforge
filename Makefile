@@ -2,9 +2,10 @@ CLANG ?= clang
 PREFIX ?= /usr/local
 INCLUDES = -I/usr/include/$(shell cc -dumpmachine) $(CPPFLAGS)
 
-all_objects = cmd/packetforge/probe.bpf.o cmd/packetforge/xdp.bpf.o
+all_objects = xdp/forwarder.bpf.o cmd/packetforge/probe.bpf.o cmd/packetforge/xdp.bpf.o
 all: $(all_objects)
 
+xdp/forwarder.bpf.o: xdp/forwarder.bpf.c
 cmd/packetforge/probe.bpf.o: ebpf/packet_monitor.bpf.c
 cmd/packetforge/xdp.bpf.o: xdp/packet_counter.bpf.c
 $(all_objects):
@@ -54,3 +55,7 @@ dashboard:
 
 test-dashboard: dashboard
 	cd dashboard && go test ./...
+
+.PHONY: test-xdp-pair
+test-xdp-pair: all
+	unshare --net python3 -B tests/xdp_pair.py

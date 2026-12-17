@@ -49,3 +49,11 @@ func TestControl(t *testing.T) {
 	}
 	t.Fatal("failed to stop")
 }
+
+func TestUnverifiedXDP(t *testing.T) {
+	s := server{root: t.TempDir()}
+	os.WriteFile(filepath.Join(s.root, "old.json"), []byte(`{"arch":"xdp","timestamp":1,"gbps":1.5}`), 0600)
+	if len(s.trials()) != 0 {
+		t.Fatal("accepted historical XDP result without validation")
+	}
+}
