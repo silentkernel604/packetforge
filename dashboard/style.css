@@ -417,3 +417,25 @@ th:first-child {
     gap: 6%;
   }
 }
+.live .scroll,
+.live pre {
+  max-height: 180px;
+  overflow: auto;
+}
+.live details {
+  margin-top: 12px;
+}
+.live summary {
+  cursor: pointer;
+  color: var(--mint);
+}
+p:has(button),
+.filters,
+.head {
+  flex-wrap: wrap;
+}
+p:has(button) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}

@@ -13,6 +13,45 @@ from traffic import MATRIX, streams, summarize
 
 
 class BenchmarkTests(unittest.TestCase):
+    def test_timeline(self):
+        from types import SimpleNamespace
+        from timeline import Timeline
+        with tempfile.TemporaryDirectory() as td:
+            args = SimpleNamespace(output=Path(td), arch="dpdk", profile="multiple",
+                                   loopback=False, timeline="test.jsonl")
+            key = "0/polled/rx_q0_packets"
+
+            def sample(t, total, idle, ram, count):
+                return dict(time=t, cpu={"cpu0": (total, idle)}, ram=ram,
+                            nic={key: count}, irq={"1:eth/CPU0": count}, power={}, ebpf={})
+
+            first = sample(0, 0, 0, 40, 100)
+            last = sample(2.01, 201, 110, 40, 220)
+            with (args.output/args.timeline).open("x") as stream:
+                timeline = Timeline(args, first, stream)
+                timeline.record(sample(1, 100, 20, 90, 160))
+                self.assertEqual(json.loads(timeline.live.read_text())["queues"][key], 60)
+                timeline.record(sample(2, 200, 110, 42, 210))
+                timeline.record(last, live=False)
+            rows = list(map(json.loads, (args.output/args.timeline).read_text().splitlines()))
+            self.assertEqual(timeline.summary["peak_cpu_pct"], {"cpu0": 80})
+            self.assertEqual(timeline.summary["peak_ram_pct"], 90)
+            self.assertEqual([r["nic"][key] for r in rows], [60, 50, 10])
+            self.assertEqual(sum(r["interrupts"]["1:eth/CPU0"] for r in rows), 120)
+
+    def test_monitor_abort(self):
+        from types import SimpleNamespace
+        from timeline import monitor
+        import time
+        with tempfile.TemporaryDirectory() as td:
+            args = SimpleNamespace(output=Path(td), timeline="test.jsonl")
+            with self.assertRaises(KeyboardInterrupt):
+                with monitor(args, dict(time=time.monotonic(), ram=20), {}) as timeline:
+                    timeline.live.write_text("{}")
+                    raise KeyboardInterrupt
+            self.assertFalse(timeline.live.exists())
+            self.assertTrue(timeline.stream.closed)
+
     def test_matrix(self):
         self.assertEqual(len(MATRIX), 10)
         for name in MATRIX:

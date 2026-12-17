@@ -17,6 +17,7 @@ from pathlib import Path
 from rss import distribution
 from modes import configure, rate, search
 from forwarding import forward, verify
+from timeline import monitor
 from metrics import metrics, snapshot
 from traffic import MATRIX, TCP, iperf, trex
 
@@ -38,21 +39,21 @@ def measure(args, probes, start):
     before = snapshot(args, probes)
     perf = None
     cycles = None
-    if shutil.which("perf"):
-        perf = subprocess.Popen(["perf", "stat", "-a", "-x,", "-e", "cycles"],
-                                stderr=subprocess.PIPE, text=True,
-                                env=dict(os.environ, LC_ALL="C"))
-    try:
-        traffic = start()
-    finally:
-        if perf:
-            perf.send_signal(signal.SIGINT)
-            for line in perf.communicate()[1].splitlines():
-                fields = line.split(",")
-                if len(fields)>2 and fields[2]=="cycles" and fields[0].isdigit():
-                    cycles = int(fields[0])
-    after = snapshot(args, probes)
-    return {**traffic, **metrics(before, after, traffic, cycles)}
+    with monitor(args, before, probes) as timeline:
+        if shutil.which("perf"):
+            perf = subprocess.Popen(["perf", "stat", "-a", "-x,", "-e", "cycles"],
+                                    stderr=subprocess.PIPE, text=True,
+                                    env=dict(os.environ, LC_ALL="C"))
+        try:
+            traffic = start()
+        finally:
+            if perf:
+                perf.send_signal(signal.SIGINT)
+                for line in perf.communicate()[1].splitlines():
+                    fields = line.split(",")
+                    if len(fields)>2 and fields[2]=="cycles" and fields[0].isdigit():
+                        cycles = int(fields[0])
+    return {**traffic, "hardware": timeline.summary, **metrics(before, timeline.final, traffic, cycles)}
 
 
 def preflight(args, sample, tcp):
@@ -107,6 +108,10 @@ def run(args, names):
                     check = preflight(run_args, sample if args.arch == "xdp" else None, tcp)
                 context = (nullcontext(lambda: iperf(run_args, name)) if tcp
                            else trex(run_args, name))
+                prefix = f"{name}-{percent}pct" if percent else name
+                run_args.timeline = f"{prefix}-{trial}.jsonl"
+                run_args.profile = name
+                run_args.loopback = tcp and not args.client
                 with context as start:
                     if args.arch == "xdp":
                         before = sample()
@@ -127,9 +132,8 @@ def run(args, names):
                               flows=getattr(args,"flows",8) if name=="multiple" else 1,
                               tcp_mbps=args.tcp_mbps if tcp else None,
                               host=socket.gethostname(), timestamp=time.time(),
-                              interfaces=args.interfaces, loopback=tcp and not args.client,
+                              interfaces=args.interfaces, loopback=run_args.loopback,
                               **result)
-                prefix = f"{name}-{percent}pct" if percent else name
                 (args.output/f"{prefix}-{trial}.json").write_text(json.dumps(record, indent=2))
                 print(prefix, trial, round(result["gbps"], 6), "Gbps",
                       "LOAD MISSED" if result.get("load_met") is False else "", flush=True)

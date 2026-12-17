@@ -105,6 +105,99 @@ function Spark({ data, id }) {
     </svg>
   );
 }
+function LiveHardware() {
+  const [samples, update] = useState([]);
+  useEffect(() => {
+    let done = false,
+      timer;
+    async function poll() {
+      try {
+        const res = await fetch("/live");
+        const row = await res.json();
+        if (!done)
+          update((old) => {
+            if (!row) return [];
+            if (old[0]?.timestamp === row.timestamp) return old;
+            return [
+              row,
+              ...(old[0]?.run_id === row.run_id ? old.slice(0, 19) : []),
+            ];
+          });
+      } catch {
+        if (!done) update([]);
+      }
+      if (!done) timer = setTimeout(poll, 1000);
+    }
+    poll();
+    return () => {
+      done = true;
+      clearTimeout(timer);
+    };
+  }, []);
+  const row = samples[0];
+  if (!row) return null;
+  return (
+    <section className="live">
+      <h2>
+        <Activity />
+        Live hardware · {row.loopback
+          ? "Loopback smoke test"
+          : names[row.arch]}{" "}
+        · {row.profile}
+      </h2>
+      <p>Recent intervals during traffic · saved trial results below</p>
+      <div className="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Elapsed</th>
+              <th>Busiest core</th>
+              <th>RAM</th>
+              <th>RX packets</th>
+              <th>IRQs</th>
+            </tr>
+          </thead>
+          <tbody>
+            {samples.map((s) => {
+              const core = Object.entries(s.cpu_pct).sort(
+                (a, b) => b[1] - a[1],
+              )[0];
+              const rx = Object.entries(s.nic).filter(([k]) =>
+                /^(?:[^/]+\/rx_packets|\d+\/stats\/ipackets)$/.test(k),
+              );
+              return (
+                <tr key={s.timestamp}>
+                  <td>{num(s.elapsed_s)} s</td>
+                  <td>
+                    {core ? core[0] + " · " + num(core[1], 1) + "%" : "—"}
+                  </td>
+                  <td>{num(s.ram_pct_end, 1)}%</td>
+                  <td>
+                    {rx.length
+                      ? rx.reduce((n, [, v]) => n + v, 0).toLocaleString()
+                      : "—"}
+                  </td>
+                  <td>
+                    {s.interrupts
+                      ? Object.values(s.interrupts)
+                          .reduce((a, b) => a + b, 0)
+                          .toLocaleString()
+                      : "—"}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <details>
+        <summary>Latest core, NIC, queue and interrupt counters</summary>
+        <pre>{JSON.stringify(row, null, 2)}</pre>
+      </details>
+    </section>
+  );
+}
+
 function App() {
   const [server, set] = useState(null),
     [err, error] = useState(""),
@@ -113,6 +206,7 @@ function App() {
     [selected, select] = useState(""),
     [arch, pick] = useState(""),
     [modal, show] = useState(false),
+    [smoke, setSmoke] = useState(false),
     [sample, preview] = useState(false);
   async function refresh() {
     try {
@@ -136,12 +230,14 @@ function App() {
     }
   }, [playing]);
   if (!server) return <main>{err || "Loading trials…"}</main>;
-  const mock = sample || (!server.enabled && !server.rows.length),
-    rows = mock ? demo(tick) : server.rows;
+  const mock = sample,
+    smokeView = !mock && smoke,
+    rows = mock ? demo(tick) : smokeView ? server.smoke_rows : server.rows;
   const profiles = [...new Map(rows.map((r) => [key(r), r])).values()];
-  const subset = rows.filter(
-    (r) => key(r) === (selected || key(rows.at(-1) || {})),
-  );
+  const activeKey = profiles.some((p) => key(p) === selected)
+    ? selected
+    : key(rows.at(-1) || {});
+  const subset = rows.filter((r) => key(r) === activeKey);
   const latest = Object.keys(names).map((a) =>
     subset.filter((r) => r.arch == a).at(-1),
   );
@@ -183,9 +279,19 @@ function App() {
     }
     refresh();
   }
+  function peak(r) {
+    const cores = Object.values(r?.hardware?.peak_cpu_pct || {});
+    return cores.length ? Math.max(...cores) : null;
+  }
   function download() {
     const lines = [
       [
+        "test_type",
+        "loopback",
+        "peak_ram_pct",
+        "peak_core_pct",
+        "samples",
+        "missed",
         "source",
         "mode",
         "flows",
@@ -204,6 +310,12 @@ function App() {
         "loss_pct",
       ],
       ...subset.map((r) => [
+        mock ? "demo" : r.loopback ? "smoke" : "forwarding",
+        r.loopback,
+        r.hardware?.peak_ram_pct,
+        peak(r),
+        r.hardware?.samples,
+        r.hardware?.missed,
         r.engine,
         r.mode,
         r.flows,
@@ -244,7 +356,11 @@ function App() {
         { type: "text/csv" },
       ),
     );
-    a.download = mock ? "demo.csv" : "packetforge.csv";
+    a.download = mock
+      ? "demo.csv"
+      : smokeView
+        ? "packetforge-smoke.csv"
+        : "packetforge.csv";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 500);
   }
@@ -283,7 +399,7 @@ function App() {
               ) : (
                 <>
                   <Database />
-                  Saved trials
+                  {smokeView ? "Loopback smoke tests" : "Forwarding trials"}
                 </>
               )}
               <b>·</b>
@@ -296,24 +412,23 @@ function App() {
             </div>
           </div>
           <div className="filters">
-            {(server.enabled || server.rows.length > 0) &&
-              !["Running", "Stopping"].includes(server.status) && (
-                <button
-                  onClick={() => {
-                    preview(!sample);
-                    play(false);
-                    select("");
-                    pick("");
-                  }}
-                >
-                  {sample ? "Exit demo" : "Demo"}
-                </button>
-              )}
+            {!["Running", "Stopping"].includes(server.status) && (
+              <button
+                onClick={() => {
+                  preview(!sample);
+                  play(false);
+                  select("");
+                  pick("");
+                }}
+              >
+                {sample ? "Exit demo" : "Demo"}
+              </button>
+            )}
             {profiles.length > 0 && (
               <label>
                 <select
                   aria-label="Test profile"
-                  value={selected || key(current)}
+                  value={key(current)}
                   onChange={(e) => {
                     select(e.target.value);
                     pick("");
@@ -371,6 +486,38 @@ function App() {
           </div>
         </div>
         {err && <p>{err}</p>}
+        {!mock && <LiveHardware />}
+        {!mock && (server.smoke_rows.length > 0 || smoke) && (
+          <p>
+            <button
+              onClick={() => {
+                setSmoke(!smoke);
+                select("");
+                pick("");
+                show(false);
+              }}
+            >
+              {smoke
+                ? "Back to forwarding"
+                : "View loopback smoke tests (" +
+                  server.smoke_rows.length +
+                  ")"}
+            </button>
+            {smoke
+              ? "Local diagnostics only. Architecture comparison is disabled."
+              : !server.rows.length
+                ? "No forwarding results yet."
+                : "Smoke tests are excluded from comparisons."}
+          </p>
+        )}
+        {current?.hardware && (
+          <p>
+            Hardware · {current.hardware.samples} intervals · peak core{" "}
+            {num(peak(current), 1)}% · peak RAM{" "}
+            {num(current.hardware.peak_ram_pct, 1)}% · {current.hardware.missed}{" "}
+            missed
+          </p>
+        )}
         <div className="cards">
           {cards.map(([title, u, get, Icon, color], i) => (
             <article key={title} style={{ "--tone": color }}>
@@ -386,30 +533,32 @@ function App() {
             </article>
           ))}
         </div>
-        <section>
-          <h2>
-            <ChartNoAxesColumn />
-            Forwarding performance<small>Latest · {unit}</small>
-          </h2>
-          {Object.values(names).map((name, i) => (
-            <div className="row" key={name} style={{ "--tone": colors[i] }}>
-              <div>
-                <i />
-                {name}
+        {!smokeView && (
+          <section>
+            <h2>
+              <ChartNoAxesColumn />
+              Forwarding performance<small>Latest · {unit}</small>
+            </h2>
+            {Object.values(names).map((name, i) => (
+              <div className="row" key={name} style={{ "--tone": colors[i] }}>
+                <div>
+                  <i />
+                  {name}
+                </div>
+                <div className="track">
+                  <div
+                    style={{
+                      width: (100 * (latest[i]?.[measure] || 0)) / max + "%",
+                    }}
+                  />
+                </div>
+                <output>
+                  {num(latest[i]?.[measure], mock ? 2 : 5)} <span>{unit}</span>
+                </output>
               </div>
-              <div className="track">
-                <div
-                  style={{
-                    width: (100 * (latest[i]?.[measure] || 0)) / max + "%",
-                  }}
-                />
-              </div>
-              <output>
-                {num(latest[i]?.[measure], mock ? 2 : 5)} <span>{unit}</span>
-              </output>
-            </div>
-          ))}
-        </section>
+            ))}
+          </section>
+        )}
         <div className="split">
           <section>
             <h2>
@@ -482,7 +631,7 @@ function App() {
             <Square />
             Stop
           </button>
-          <button disabled={!current} onClick={() => show(true)}>
+          <button disabled={smokeView || !current} onClick={() => show(true)}>
             <GitCompareArrows />
             Compare results
           </button>
@@ -491,7 +640,7 @@ function App() {
             Export report
           </button>
         </footer>
-        {modal && (
+        {modal && current && !smokeView && (
           <dialog
             ref={(el) => el && !el.open && el.showModal()}
             onClose={() => show(false)}

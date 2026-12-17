@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -22,6 +23,14 @@ import (
 var assets embed.FS
 
 type Trial struct {
+	Loopback   bool     `json:"loopback"`
+	Interfaces []string `json:"interfaces,omitempty"`
+	Hardware   *struct {
+		Samples int                `json:"samples"`
+		Missed  int                `json:"missed"`
+		PeakRAM float64            `json:"peak_ram_pct"`
+		PeakCPU map[string]float64 `json:"peak_cpu_pct"`
+	} `json:"hardware,omitempty"`
 	Queue struct {
 		Eligible bool `json:"eligible"`
 		RXQ      int  `json:"rxq"`
@@ -77,6 +86,7 @@ func (s *server) trials() []Trial {
 			if t.Engine == "iperf3" && t.TCP == 0 {
 				t.TCP = 10
 			}
+			t.Loopback = t.Loopback || slices.Contains(t.Interfaces, "lo")
 			rows = append(rows, t)
 		}
 		return nil
@@ -134,11 +144,18 @@ func (s *server) control(w http.ResponseWriter, r *http.Request) {
 	}()
 }
 func (s *server) state(w http.ResponseWriter, r *http.Request) {
-	rows := s.trials()
+	rows, smoke := []Trial{}, []Trial{}
+	for _, t := range s.trials() {
+		if t.Loopback {
+			smoke = append(smoke, t)
+		} else {
+			rows = append(rows, t)
+		}
+	}
 	s.Lock()
 	defer s.Unlock()
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"rows": rows, "status": s.status, "enabled": len(s.args) > 0, "target": strings.Join(s.args, " ")})
+	json.NewEncoder(w).Encode(map[string]any{"rows": rows, "smoke_rows": smoke, "status": s.status, "enabled": len(s.args) > 0, "target": strings.Join(s.args, " ")})
 }
 func (s *server) metrics(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
@@ -147,22 +164,48 @@ func (s *server) metrics(w http.ResponseWriter, r *http.Request) {
 		labels := fmt.Sprintf("arch=%q,profile=%q,engine=%q,seconds=\"%d\",pps=\"%d\"", t.Arch, t.Profile, t.Engine, t.Seconds, t.PPS)
 		labels += fmt.Sprintf(",mode=%q,flows=\"%d\",tcp_mbps=\"%d\"", t.Mode, t.Flows, t.TCP)
 		labels += fmt.Sprintf(",rxq=\"%d\",workers=\"%d\"", t.Queue.RXQ, t.Queue.Workers)
+		labels += fmt.Sprintf(`,loopback="%t"`, t.Loopback)
 		latest[labels] = t
 	}
 	for labels, t := range latest {
+		prefix := "packetforge_"
+		if t.Loopback {
+			prefix += "smoke_"
+		}
 		for k, v := range map[string]*float64{"wire_gbps": t.Wire, "gbps": t.Gbps, "mpps": t.Mpps, "loss_percent": t.Loss, "trial_timestamp_seconds": &t.Time} {
 			if v != nil {
-				fmt.Fprintf(w, "packetforge_%s{%s} %g\n", k, labels, *v)
+				fmt.Fprintf(w, prefix+"%s{%s} %g\n", k, labels, *v)
 			}
 		}
 		for core, v := range t.CPU {
-			fmt.Fprintf(w, "packetforge_cpu_percent{%s,core=%q} %g\n", labels, core, v)
+			fmt.Fprintf(w, prefix+"cpu_percent{%s,core=%q} %g\n", labels, core, v)
 		}
 		for size, v := range t.Sizes {
-			fmt.Fprintf(w, "packetforge_frames{%s,size=%q} %d\n", labels, size, v)
+			fmt.Fprintf(w, prefix+"frames{%s,size=%q} %d\n", labels, size, v)
 		}
 	}
 }
+
+// Only publish recent, in-progress hardware samples, never trial scores.
+func (s *server) live(w http.ResponseWriter, r *http.Request) {
+	newest := time.Now().Add(-3 * time.Second)
+	data := []byte("null")
+	filepath.WalkDir(s.root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.Name() != "hardware.live" || !d.Type().IsRegular() {
+			return nil
+		}
+		info, err := d.Info()
+		if err == nil && info.ModTime().After(newest) {
+			if b, err := os.ReadFile(path); err == nil && json.Valid(b) {
+				newest, data = info.ModTime(), b
+			}
+		}
+		return nil
+	})
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(data)
+}
+
 func main() {
 	root := flag.String("results", "results", "directory of benchmark trials")
 	port := flag.Int("port", 8787, "loopback port")
@@ -170,6 +213,7 @@ func main() {
 	s := &server{root: *root, args: flag.Args(), status: "Idle"}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api", s.state)
+	mux.HandleFunc("/live", s.live)
 	mux.HandleFunc("/start", s.control)
 	mux.HandleFunc("/stop", s.control)
 	mux.HandleFunc("/metrics", s.metrics)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -66,6 +67,62 @@ func TestQueueEligibility(t *testing.T) {
 		os.WriteFile(file, []byte(data), 0600)
 		if (len(s.trials()) == 1) != (eligible == "true") {
 			t.Fatal("wrong queue eligibility")
+		}
+	}
+}
+
+func TestSmokeIsolation(t *testing.T) {
+	s := server{root: t.TempDir()}
+	for file, row := range map[string]string{
+		"older.json":  `{"arch":"linux","profile":"tcp-single","engine":"iperf3","timestamp":1,"gbps":1.5,"loopback":false}`,
+		"legacy.json": `{"arch":"linux","profile":"tcp-single","engine":"iperf3","timestamp":2,"gbps":42,"interfaces":["lo"]}`,
+		"latest.json": `{"arch":"linux","profile":"tcp-single","engine":"iperf3","timestamp":3,"gbps":99,"loopback":true,"cpu_pct":{"cpu0":90},"hardware":{"samples":3}}`,
+	} {
+		if err := os.WriteFile(filepath.Join(s.root, file), []byte(row), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := httptest.NewRecorder()
+	s.state(w, nil)
+	var response struct {
+		Rows  []Trial `json:"rows"`
+		Smoke []Trial `json:"smoke_rows"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if len(response.Rows) != 1 || response.Rows[0].Loopback || response.Rows[0].Time != 1 || len(response.Smoke) != 2 || !response.Smoke[0].Loopback || !response.Smoke[1].Loopback || response.Smoke[1].Hardware.Samples != 3 {
+		t.Fatal(w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	s.metrics(w, nil)
+	body := w.Body.String()
+	for _, want := range []string{"packetforge_gbps{", "packetforge_smoke_gbps{", `loopback="true"} 99`, `loopback="false"} 1.5`, "packetforge_smoke_cpu_percent{"} {
+		if !strings.Contains(body, want) {
+			t.Fatal(body)
+		}
+	}
+	if strings.Contains(body, "packetforge_cpu_percent{") || strings.Contains(body, "} 42\n") {
+		t.Fatal(body)
+	}
+}
+
+func TestLiveExpiry(t *testing.T) {
+	s := server{root: t.TempDir()}
+	path := filepath.Join(s.root, "hardware.live")
+	data := `{"loopback":true,"elapsed_s":1}`
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{data, "null"} {
+		w := httptest.NewRecorder()
+		s.live(w, nil)
+		if w.Body.String() != want || len(s.trials()) != 0 {
+			t.Fatal(w.Body.String())
+		}
+		stale := time.Now().Add(-time.Minute)
+		if err := os.Chtimes(path, stale, stale); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

@@ -43,7 +43,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "packetforge_gbps{job=\"packetforge\"}",
+          "expr": "packetforge_gbps{job=\"packetforge\",loopback=\"false\"}",
           "instant": true,
           "range": false,
           "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
@@ -90,7 +90,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "packetforge_mpps{job=\"packetforge\"}",
+          "expr": "packetforge_mpps{job=\"packetforge\",loopback=\"false\"}",
           "instant": true,
           "range": false,
           "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
@@ -137,7 +137,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "avg without(core) (packetforge_cpu_percent{job=\"packetforge\"})",
+          "expr": "avg without(core) (packetforge_cpu_percent{job=\"packetforge\",loopback=\"false\"})",
           "instant": true,
           "range": false,
           "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
@@ -184,7 +184,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "packetforge_loss_percent{job=\"packetforge\"}",
+          "expr": "packetforge_loss_percent{job=\"packetforge\",loopback=\"false\"}",
           "instant": true,
           "range": false,
           "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
@@ -231,7 +231,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "packetforge_mpps{job=\"packetforge\"}",
+          "expr": "packetforge_mpps{job=\"packetforge\",loopback=\"false\"}",
           "instant": true,
           "range": false,
           "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
@@ -278,7 +278,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "packetforge_cpu_percent{job=\"packetforge\"}",
+          "expr": "packetforge_cpu_percent{job=\"packetforge\",loopback=\"false\"}",
           "instant": true,
           "range": false,
           "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps \u00b7 {{core}}",
@@ -325,7 +325,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "packetforge_frames{job=\"packetforge\"}",
+          "expr": "packetforge_frames{job=\"packetforge\",loopback=\"false\"}",
           "instant": true,
           "range": false,
           "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps \u00b7 {{size}} B",
@@ -372,7 +372,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "packetforge_trial_timestamp_seconds{job=\"packetforge\"} * 1000",
+          "expr": "packetforge_trial_timestamp_seconds{job=\"packetforge\",loopback=\"false\"} * 1000",
           "instant": true,
           "range": false,
           "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",

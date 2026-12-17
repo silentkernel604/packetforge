@@ -52,7 +52,7 @@ def telemetry(path, rss=None):
         return counters
 
 
-def linux(interfaces, rss):
+def linux(interfaces, rss, periodic=False):
     counters = {}
     for dev in interfaces:
         base = Path("/sys/class/net") / dev / "statistics"
@@ -60,18 +60,19 @@ def linux(interfaces, rss):
             counters[f"{dev}/{key}"] = int((base / key).read_text())
         rss[dev] = {"rxq":len(list((base.parent/"queues").glob("rx-*")))}
         if shutil.which("ethtool"):
-            fields = subprocess.run(["ethtool","-n",dev,"rx-flow-hash","udp4"],
-                                    capture_output=True, text=True, timeout=5)
-            rss[dev]["udp4_fields"] = fields.stdout.strip() if fields.returncode == 0 else None
+            if not periodic:
+                fields = subprocess.run(["ethtool","-n",dev,"rx-flow-hash","udp4"],
+                                        capture_output=True, text=True, timeout=5)
+                rss[dev]["udp4_fields"] = fields.stdout.strip() if fields.returncode == 0 else None
             result = subprocess.run(["ethtool", "-S", dev], capture_output=True, text=True, timeout=5)
             for key, n in re.findall(r"^\s*([^:\n]+):\s*(\d+)$", result.stdout, re.M):
                 counters[f"{dev}/driver/{key}"] = int(n)
     return counters
 
 
-def snapshot(args, probes):
+def snapshot(args, probes, periodic=False):
     rss = {}
-    nic = telemetry(args.socket, rss) if args.arch == "dpdk" else linux(args.interfaces, rss)
+    nic = telemetry(args.socket, rss) if args.arch == "dpdk" else linux(args.interfaces, rss, periodic)
     cpu = {}
     for line in read("/proc/stat").splitlines():
         if re.match(r"cpu\d+ ", line):
@@ -104,7 +105,7 @@ def difference(a, b):
     return {k: v-a[k] for k, v in b.items() if k in a and v >= a[k]}
 
 
-def metrics(a, b, traffic, cycles):
+def interval(a, b):
     cpu = {}
     for key, (total, idle) in b["cpu"].items():
         if key in a["cpu"]:
@@ -112,21 +113,28 @@ def metrics(a, b, traffic, cycles):
             if dt > 0:
                 cpu[key] = 100*(1-(idle-a["cpu"][key][1])/dt)
     duration = b["time"]-a["time"]
+    nic = difference(a["nic"], b["nic"])
+    queues = {k: v for k, v in nic.items()
+              if re.search(r"queue|q_[io]packets|(?:rx|tx)[_-]?q?[_-]?\d+", k, re.I)}
+    return dict(window_s=duration, cpu_pct=cpu, ram_pct_end=b["ram"],
+                interrupts=difference(a["irq"], b["irq"]) or None,
+                nic=nic, queues=queues or None)
+
+
+def metrics(a, b, traffic, cycles):
+    window = interval(a, b)
+    duration = window["window_s"]
     watts = None
     if a["power"] and a["power"].keys() == b["power"].keys():
         joules = sum((n-a["power"][k][0]) % limit for k, (n, limit) in b["power"].items()) / 1e6
         watts = joules/duration if joules else None
-    nic = difference(a["nic"], b["nic"])
-    queues = {k: v for k, v in nic.items()
-              if re.search(r"queue|q_[io]packets|(?:rx|tx)[_-]?q?[_-]?\d+", k, re.I)}
     ebpf = {}
     for dev, values in b["ebpf"].items():
         diff = [y-x for x, y in zip(a["ebpf"][dev], values)]
         ebpf[dev] = dict(zip(("tcp","udp","icmp","other"),
                              [sum(diff[i::10]) for i in range(4)]))
     packets = traffic.get("received")
-    return dict(rss=b.get("rss", {}), rss_stable=a.get("rss")==b.get("rss"), window_s=duration, cpu_pct=cpu, ram_pct_end=b["ram"],
-                interrupts=difference(a["irq"], b["irq"]) or None,
-                nic=nic, queues=queues or None, ebpf=ebpf or None,
+    return dict(rss=b.get("rss", {}), rss_stable=a.get("rss")==b.get("rss"),
+                **window, ebpf=ebpf or None,
                 cycles_per_packet=cycles/packets if cycles and packets else None,
                 package_watts=watts, gbps_per_watt=traffic["gbps"]/watts if watts else None)

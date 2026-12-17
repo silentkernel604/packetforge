@@ -88,3 +88,25 @@ For `multiple`, inspect `queue_validation` in the raw JSON. It identifies the bu
 The comparison policy requires complete counters, unchanged configuration, at least two queues and every queue active. Each share must fall between half and twice the equal share. For four queues that means 12.5–50% each. The main ingress must account for 90–110% of generated packets and other measured ports together at most 10%. DPDK also requires multiple polling workers. These are screening thresholds. They cannot prove CPU affinity, NIC hash quality or the cause of skew. Substantial packet loss can make the check inconclusive.
 
 Missing evidence, single-queue baselines and failed checks remain in the raw files for diagnosis. The CSV and dashboard omit those multi-flow trials. Capacity search stops with `inconclusive_queues`. Comparisons group by RX queues and separate DPDK configurations with fewer polling workers than queues. Linux queue count is not a measurement of active CPUs. Check interrupts and per-core utilization separately.
+
+## Hardware timeline
+
+During each measured traffic call a background thread samples the host once a second. Linux and XDP use interface statistics and available ethtool counters. DPDK reads both ports through telemetry, including driver statistics and available PacketForge polling counters. Sampling adds some host CPU and disk activity. Use the same monitoring setup for each architecture.
+
+For a trial named `tcp-single-1.json`, the runner writes the following files in the output directory.
+
+| File | Contents |
+| --- | --- |
+| `tcp-single-1.jsonl` | One JSON object per interval, flushed during traffic. Each includes a run ID, architecture, profile, loopback flag, Unix timestamp, elapsed seconds, actual window length, per-core busy percentages, RAM use, NIC and queue deltas, and per-IRQ per-core deltas where available. |
+| `hardware.live` | Latest periodic sample, replaced atomically for the [dashboard](../dashboard/README.md). Removed on normal completion or interruption. |
+| `tcp-single-1.json` | Completed trial with full-window metrics and a `hardware` summary containing the timeline filename, interval count, missed samples, peak RAM, per-core peak CPU and the last sampling error if one occurred. |
+
+Inspect the intervals with jq, replacing the path with your run directory.
+
+```sh
+jq -c '{elapsed_s, window_s, cpu_pct, ram_pct_end, queues, interrupts}' results/smoke/tcp-single-1.jsonl
+```
+
+The last interval can be shorter than one second. Windows under 0.5 seconds still contribute counters but are excluded from CPU peaks because a few ticks can distort the percentage. RAM peaks include the initial reading. A failed poll or skipped deadline increases `missed`. The next sample spans the gap. Use `window_s` when calculating rates. An interrupted run can leave partial JSONL for diagnosis. Only completed JSON trials enter comparisons.
+
+These observations cover the traffic call, including generator startup and teardown. CPU percentages are interval averages and RAM is sampled at an instant. Brief spikes can be missed. Queue packet counts show activity. Check driver-specific drop, missed-packet or ring-full counters for evidence of congestion within an interval. Exact saturation timing requires finer instrumentation.
