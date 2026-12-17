@@ -30,7 +30,4 @@ jobs:
       - name: Create draft only
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          args=(--draft --verify-tag --title "PacketForge $GITHUB_REF_NAME")
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then args+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" "${args[@]}" --notes-file dist/*/*-notes.md dist/*/*
+        run: bash scripts/draft.sh

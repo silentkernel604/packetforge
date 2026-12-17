@@ -5,7 +5,7 @@ test "$(uname -sm)" = "Linux x86_64"
 revision=$(git rev-parse HEAD)
 version=$(git show HEAD:VERSION)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]]
-test "${GITHUB_REF_NAME:-v$version}" = "v$version"
+if [[ "${GITHUB_REF_TYPE:-}" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
 name=packetforge-$version
 out=$(realpath -m "${1:-dist}/$name")
 mkdir -p "$out"
