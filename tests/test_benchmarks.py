@@ -158,7 +158,7 @@ class BenchmarkTests(unittest.TestCase):
                 else:
                     with self.assertRaisesRegex(RuntimeError, "traversal failed"):
                         runner.run(args, ["bidirectional"])
-                self.assertEqual(len(list(args.output.glob("*.json"))), int(valid))
+                self.assertEqual(len(list(args.output.glob("bidirectional-*.json"))), int(valid))
 
     def test_missing_delivery_and_replaced_link(self):
         a = dict(program_id=1, modes=[1,1], redirects=[0,0])

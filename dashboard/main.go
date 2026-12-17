@@ -34,6 +34,8 @@ type DropAnalysis struct {
 }
 
 type Trial struct {
+	RunID       string          `json:"run_id,omitempty"`
+	AppVersion  string          `json:"packetforge_version,omitempty"`
 	Drops       *DropAnalysis   `json:"drop_analysis,omitempty"`
 	Inventory   string          `json:"inventory_file,omitempty"`
 	Version     json.RawMessage `json:"schema_version,omitempty"`
@@ -82,6 +84,31 @@ type server struct {
 	status string
 }
 
+type runManifest struct {
+	RunID      string                          `json:"run_id"`
+	State      string                          `json:"state"`
+	Failure    string                          `json:"failure"`
+	Validation string                          `json:"validation"`
+	Trials     []struct{ File, Status string } `json:"trials"`
+}
+
+func committed(path, id string) bool {
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(path), "manifest.json"))
+	if os.IsNotExist(err) {
+		return id == ""
+	}
+	var m runManifest
+	if err != nil || json.Unmarshal(b, &m) != nil || id == "" || m.RunID != id || m.State != "completed" || m.Validation != "verified" {
+		return false
+	}
+	for _, entry := range m.Trials {
+		if entry.File == filepath.Base(path) && entry.Status == "completed" {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *server) trials() []Trial {
 	rows := []Trial{}
 	filepath.WalkDir(s.root, func(path string, d fs.DirEntry, err error) error {
@@ -90,7 +117,7 @@ func (s *server) trials() []Trial {
 		}
 		var t Trial
 		b, e := os.ReadFile(path)
-		if e == nil && json.Unmarshal(b, &t) == nil && t.accept(b) {
+		if e == nil && json.Unmarshal(b, &t) == nil && t.accept(b) && committed(path, t.RunID) {
 			if t.Mode == "" {
 				t.Mode = "functional"
 			}

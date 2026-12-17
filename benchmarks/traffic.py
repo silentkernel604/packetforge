@@ -69,6 +69,7 @@ def trex(args, name):
     groups = {}
     client.connect()
     try:
+        server = client.get_server_version() if hasattr(client,"get_server_version") else {}
         client.acquire(ports=ports, force=False)
         if any(client.ports[p].streams for p in ports):
             raise ValueError("TRex ports 0 and 1 must be dedicated and empty")
@@ -98,6 +99,7 @@ def trex(args, name):
                 client.start(ports=active, duration=args.seconds)
                 client.wait_on_traffic(ports=active, timeout=args.seconds+10, rx_delay_ms=200)
                 result = summarize(client.get_pgid_stats(list(groups)), groups, args.seconds)
+                result["engine_version"] = server.get("version") if isinstance(server,dict) else None
                 result["load_met"] = all(abs(n/(args.pps*args.seconds)-1)<=0.005 for n in result["offered"])
                 if high:
                     expected = args.percent/10

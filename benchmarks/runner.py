@@ -17,6 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"cmd/packetforge"))
 
+from persistence import execution, publish, committed
 from results import VERSION, validate, eligible
 from rss import distribution
 from modes import configure, rate, search
@@ -83,7 +84,7 @@ def preflight(args, sample, tcp):
 
 def run(args, names):
     probes = {}
-    with ExitStack() as stack:
+    with execution(args,names) as run_state, ExitStack() as stack:
         if args.arch != "dpdk":
             for dev in args.interfaces:
                 socket.if_nametoindex(dev)
@@ -106,10 +107,8 @@ def run(args, names):
             ports, rss = {}, {}
             telemetry(args.socket, rss, devices=ports)
             hardware["dpdk"] = dict(ports=ports, rss=rss)
-        args.output.mkdir(parents=True, exist_ok=False)
         inventory_file = "metadata/inventory.json"
-        (args.output/"metadata").mkdir()
-        (args.output/inventory_file).write_text(json.dumps(hardware, indent=2)+"\n")
+        publish(args.output/inventory_file,hardware)
         for name in names:
             mode = getattr(args, "mode", "functional")
             tcp = name in TCP
@@ -121,6 +120,7 @@ def run(args, names):
                     run_args.pps = rate(name, percent)
                 check = None
                 if args.arch == "xdp" or mode != "functional":
+                    run_state.state("preflight")
                     check = preflight(run_args, sample if args.arch == "xdp" else None, tcp)
                 context = (nullcontext(lambda: iperf(run_args, name)) if tcp
                            else trex(run_args, name))
@@ -128,6 +128,7 @@ def run(args, names):
                 run_args.timeline = f"{prefix}-{trial}.jsonl"
                 run_args.profile = name
                 run_args.loopback = tcp and not args.client
+                run_state.state("running")
                 with context as start:
                     if args.arch == "xdp":
                         before = sample()
@@ -155,7 +156,7 @@ def run(args, names):
                               **result)
                 record = json.loads(json.dumps(record, allow_nan=False))
                 validate(record)
-                (args.output/f"{prefix}-{trial}.json").write_text(json.dumps(record, indent=2))
+                run_state.trial(f"{prefix}-{trial}.json",record,eligible(record))
                 print(prefix, trial, round(result["gbps"], 6), "Gbps",
                       "LOAD MISSED" if result.get("load_met") is False else "", flush=True)
                 return record
@@ -164,7 +165,8 @@ def run(args, names):
                 summary = search(name, args.percent, args.repeat, attempt)
                 summary.update(inventory_file=inventory_file, arch=args.arch, seconds=args.seconds, repeat=args.repeat)
                 text = json.dumps(summary, indent=2)
-                (args.output/"capacity.json").write_text(text)
+                run_state.inconclusive |= summary["status"]!="complete" or not summary["highest_verified"]
+                publish(args.output/"capacity.json",summary)
                 print(text)
             else:
                 for trial in range(1, args.repeat+1):
@@ -178,9 +180,12 @@ def compare(paths):
         if not files:
             raise ValueError(f"no samples in {path}")
         for file in files:
-            if file.name == "capacity.json":
+            if file.name in ("capacity.json","manifest.json","summary.json") or file.is_symlink():
                 continue
             row = json.loads(file.read_text())
+            if not committed(path,file.name,row):
+                print(f"excluding incomplete run: {file}",file=sys.stderr)
+                continue
             try:
                 validate(row)
             except ValueError as exc:
@@ -272,6 +277,9 @@ def main():
         configure(args, names)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
+    def interrupt(*_):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, interrupt)
     run(args, names)
 
 
