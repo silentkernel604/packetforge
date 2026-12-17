@@ -31,7 +31,19 @@ def valid_xdp(row):
             and row["sent"] == sum(row["offered"]) and row["received"] == sum(row["delivered"]))
 
 
+def check_numbers(value):
+    """Reject non-finite JSON extensions even in optional telemetry."""
+    if isinstance(value, (dict, list)):
+        for child in value.values() if isinstance(value, dict) else value:
+            check_numbers(child)
+    elif type(value) is float and not math.isfinite(value):
+        raise ValueError("non-finite measurement")
+    elif type(value) is int and value.bit_length() > 1023:
+        raise ValueError("number exceeds measurement range")
+
+
 def validate(row):
+    check_numbers(row)
     if not isinstance(row, dict):
         raise ValueError("expected a trial object")
     if row.get("status","completed") not in ("completed","inconclusive"):

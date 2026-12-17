@@ -1,6 +1,6 @@
 CLANG ?= clang
 INCLUDES = -I/usr/include/$(shell cc -dumpmachine) $(CPPFLAGS)
-.PHONY: all test
+.PHONY: all test packetforge-fw
 all: packetforge-fw
 
 filter.o: ../../../xdp/firewall.bpf.c

@@ -387,6 +387,11 @@ class ResultTests(unittest.TestCase):
             self.assertEqual(legacy["flows"], expected)
             self.assertEqual(runner.flow_count(name), expected)
 
+    def test_invalid_optional_numbers(self):
+        for n in (float("nan"), float("inf"), -(10**500)):
+            with self.assertRaisesRegex(ValueError, "non-finite|range"):
+                runner.validate(dict(self.row, samples=[{"cpu": n}]))
+
     def test_shared_trials(self):
         root = Path(__file__).parent/"fixtures/trials"
         for item in json.loads((root/"manifest.json").read_text()):

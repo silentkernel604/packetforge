@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "arch": "linux",
+  "mode": "capacity",
+  "engine": "trex",
+  "profile": "64",
+  "trial": 1,
+  "seconds": 5,
+  "timestamp": 1700000000,
+  "loopback": false,
+  "interfaces": [
+    "lab0",
+    "lab1"
+  ],
+  "flows": 1,
+  "pps": 148809,
+  "tcp_mbps": null,
+  "gbps": 0.076190208,
+  "sent": 744045,
+  "received": 744045,
+  "offered": [
+    744045
+  ],
+  "delivered": [
+    744045
+  ],
+  "frame_counts": {
+    "64": 744045
+  },
+  "mpps": 0.148809,
+  "wire_gbps": 0.099999648,
+  "loss_pct": 0,
+  "synthetic": true,
+  "percent": 1,
+  "tx_frame_counts": {
+    "0": {
+      "64": 744045
+    }
+  },
+  "load_met": true,
+  "tx_pps_by_port": {
+    "0": 148809
+  },
+  "tx_wire_gbps_by_port": {
+    "0": 0.099999648
+  },
+  "precheck": {
+    "delivered": [
+      1,
+      1
+    ]
+  }
+}

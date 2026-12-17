@@ -172,5 +172,23 @@
     "valid": false,
     "reason": "unversioned",
     "comparable": false
+  },
+  {
+    "file": "valid/capacity.json",
+    "valid": true,
+    "reason": "verified",
+    "comparable": true
+  },
+  {
+    "file": "invalid/tx-rate.json",
+    "valid": false,
+    "reason": "incorrect per-port TX rate",
+    "comparable": false
+  },
+  {
+    "file": "invalid/contradictory.json",
+    "valid": false,
+    "reason": "impossible score",
+    "comparable": false
   }
 ]
