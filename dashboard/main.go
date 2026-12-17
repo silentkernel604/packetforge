@@ -108,14 +108,15 @@ type server struct {
 }
 
 type runManifest struct {
-	RunID      string                          `json:"run_id"`
-	State      string                          `json:"state"`
-	Failure    string                          `json:"failure"`
-	Validation string                          `json:"validation"`
-	Trials     []struct{ File, Status string } `json:"trials"`
+	Environment string                          `json:"environment"`
+	RunID       string                          `json:"run_id"`
+	State       string                          `json:"state"`
+	Failure     string                          `json:"failure"`
+	Validation  string                          `json:"validation"`
+	Trials      []struct{ File, Status string } `json:"trials"`
 }
 
-func committed(path, id string) bool {
+func committed(path, id, environment string) bool {
 	file := filepath.Join(filepath.Dir(path), "manifest.json")
 	if _, err := os.Lstat(file); os.IsNotExist(err) {
 		return id == ""
@@ -128,7 +129,7 @@ func committed(path, id string) bool {
 		return id == ""
 	}
 	var m runManifest
-	if err != nil || json.Unmarshal(b, &m) != nil || id == "" || m.RunID != id || m.State != "completed" || m.Validation != "verified" {
+	if err != nil || json.Unmarshal(b, &m) != nil || id == "" || m.RunID != id || (m.Environment != "" && m.Environment != environment) || m.State != "completed" || m.Validation != "verified" {
 		return false
 	}
 	for _, entry := range m.Trials {
@@ -180,7 +181,7 @@ func (s *server) discover() ([]Trial, map[string]int) {
 			issues["invalid or inconclusive trial"]++
 			return nil
 		}
-		if committed(path, t.RunID) {
+		if committed(path, t.RunID, t.Environment) {
 			t.path = path
 			t.ID = fmt.Sprintf("%x", sha256.Sum256([]byte(path)))
 			if t.Mode == "" {

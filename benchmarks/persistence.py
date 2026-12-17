@@ -84,6 +84,7 @@ def committed(root, name, row):
     if not path.exists():
         return "run_id" not in row
     manifest = json.loads(path.read_text())
-    return (manifest.get("state")=="completed" and manifest.get("validation")=="verified"
+    return (("environment" not in manifest or manifest["environment"] == row.get("environment","unknown"))
+            and manifest.get("state")=="completed" and manifest.get("validation")=="verified"
             and row.get("run_id") and manifest.get("run_id")==row["run_id"]
             and dict(file=name,status="completed") in manifest["trials"])

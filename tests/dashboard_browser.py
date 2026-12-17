@@ -57,6 +57,13 @@ def main():
             text("Stop",exact=True).click()
             text("Stopped",exact=True).wait_for()
             assert "cancelled" in [json.loads(p.read_text())["state"] for p in root.glob("*/manifest.json")]
+            (root/"test.json").write_bytes(Path("tests/fixtures/trials/valid/cloud-direct.json").read_bytes())
+            text("guest-visible client baseline",exact=False).wait_for()
+            assert text("Compare results").is_disabled()
+            with page.expect_download() as dl:
+                text("Export report").click()
+            csv = dl.value.path().read_text()
+            assert all(x in csv for x in ("cloud-vm","direct","configured_ceiling_mbps","baseline"))
             assert not errors, errors
             browser.close()
             print("PASS browser, cancellation, smoke isolation, CSV, history and 64 cores")

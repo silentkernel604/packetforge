@@ -56,6 +56,9 @@ func (t Trial) measurement(data []byte) bool {
 	}
 	seconds := float64(t.Seconds)
 	if t.Engine == "iperf3" {
+		if t.Environment == "cloud-vm" && r.Percent != nil {
+			return false
+		}
 		if t.Profile == "udp-single" {
 			if t.TCP != 0 || t.Sent == 0 || t.Received == 0 || t.Sent < t.Received || t.Delivered[0]%1200 != 0 || t.Delivered[0]/1200 != t.Received ||
 				!matches(t.Loss, 100*float64(t.Sent-t.Received)/float64(t.Sent)) {

@@ -113,6 +113,20 @@ func (t *Trial) accept(data []byte) bool {
 	if t.Monitoring != "" && t.Monitoring != "minimal" && t.Monitoring != "standard" && t.Monitoring != "detailed" {
 		return false
 	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(data, &fields) != nil {
+		return false
+	}
+	if _, exists := fields["environment"]; exists && t.Environment == "" {
+		return false
+	}
+	if t.Environment != "cloud-vm" {
+		for _, k := range []string{"cloud_proof", "configured_ceiling_mbps", "budget_mbps", "network_path", "stream_mbps"} {
+			if _, exists := fields[k]; exists {
+				return false
+			}
+		}
+	}
 	if !t.validEnvironment() || t.Time <= 0 || t.Gbps == nil || *t.Gbps < 0 || (t.Load != nil && !*t.Load) {
 		return false
 	}

@@ -5,6 +5,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from forwarding import counts
+
 from traffic import TCP, flow_count
 
 UDP = "udp-single"
@@ -74,8 +76,7 @@ def observe(args):
             for dev in devices for key in ("rx_bytes", "tx_bytes")]
 
 
-def evidence(args, before, after, delivered):
-    delta = [b-a for a, b in zip(before, after)]
+def verify_bytes(delta, delivered):
     if not delivered or min(delivered) <= 0 or min(delta) <= 0:
         raise ValueError("missing end-to-end or reverse traffic")
     # Client TX or DUT ingress and egress must cover application bytes.
@@ -83,6 +84,11 @@ def evidence(args, before, after, delivered):
             len(delta) == 4 and (min(delta[0], delta[3]) < delivered[0] or
                 len(delivered) == 2 and min(delta[1], delta[2]) < delivered[1])):
         raise ValueError("insufficient device traffic for delivery")
+
+
+def evidence(args, before, after, delivered):
+    delta = [b-a for a, b in zip(before, after)]
+    verify_bytes(delta, delivered)
     return dict(devices=args.interfaces, byte_deltas=delta, source=args.source, server=args.iperf)
 
 
@@ -107,12 +113,9 @@ def validate(row):
             or private(p.get("source")) == private(p.get("server"))
             or not budget(rate, row.get("profile"), row.get("budget_mbps"), row.get("configured_ceiling_mbps"))
             or row.get("profile") != UDP and row.get("tcp_mbps") != rate
-            or type(row.get("seconds")) is not int or row["seconds"] > 60):
+            or row.get("percent") is not None or type(row.get("seconds")) is not int or row["seconds"] > 60):
         raise ValueError("invalid cloud path or budget")
-    from forwarding import counts
-    from types import SimpleNamespace
     delta = p.get("byte_deltas")
     if not counts(delta, len(devices)*2) or not counts(row.get("delivered"), 2 if row.get("profile") == "tcp-bidirectional" else 1):
         raise ValueError("missing cloud delivery counters")
-    evidence(SimpleNamespace(interfaces=devices, source=p["source"], iperf=p["server"]),
-             [0]*len(delta), delta, row["delivered"])
+    verify_bytes(delta, row["delivered"])
