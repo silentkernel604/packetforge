@@ -439,3 +439,29 @@ p:has(button) {
   align-items: center;
   gap: 12px;
 }
+.history select {
+  max-width: 100%;
+}
+.history summary {
+  padding: 8px 0;
+  font-weight: 600;
+}
+.history meter {
+  width: min(100%, 280px);
+  accent-color: var(--mint);
+}
+.history .spark {
+  width: 100%;
+  max-width: 520px;
+  height: 64px;
+  color: var(--mint);
+}
+.history td {
+  overflow-wrap: anywhere;
+}
+.history .scroll {
+  max-height: 260px;
+}
+[role="alert"] {
+  color: #feb36b;
+}

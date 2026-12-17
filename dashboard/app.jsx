@@ -53,6 +53,7 @@ const key = (r) =>
     r.queue_validation?.rxq,
     r.queue_validation?.workers || r.queue_validation?.rxq,
     r.mode,
+    r.monitoring,
     r.flows,
     r.tcp_mbps,
     r.engine,
@@ -110,6 +111,11 @@ function DropAnalysis({ data }) {
   const counters = [
     ...Object.entries(data.nic_missed || {}).map(([name, n]) => [
       "NIC missed packets",
+      name,
+      n,
+    ]),
+    ...Object.entries(data.driver_drops || {}).map(([name, n]) => [
+      "Driver drops",
       name,
       n,
     ]),
@@ -219,10 +225,10 @@ function LiveHardware() {
           </thead>
           <tbody>
             {samples.map((s) => {
-              const core = Object.entries(s.cpu_pct).sort(
+              const core = Object.entries(s.cpu_pct || {}).sort(
                 (a, b) => b[1] - a[1],
               )[0];
-              const rx = Object.entries(s.nic).filter(([k]) =>
+              const rx = Object.entries(s.nic || {}).filter(([k]) =>
                 /^(?:[^/]+\/rx_packets|\d+\/stats\/ipackets)$/.test(k),
               );
               return (
@@ -253,6 +259,167 @@ function LiveHardware() {
       <details>
         <summary>Latest core, NIC, queue and interrupt counters</summary>
         <pre>{JSON.stringify(row, null, 2)}</pre>
+      </details>
+    </section>
+  );
+}
+
+function DetailTable({ label, values, bars = false }) {
+  const entries = Object.entries(values || {}).sort(([a], [b]) =>
+    a.localeCompare(b, undefined, { numeric: true }),
+  );
+  const max = Math.max(1, ...entries.map(([, v]) => v));
+  return (
+    <>
+      <h3>{label}</h3>
+      {entries.length ? (
+        <div className="scroll">
+          <table>
+            <tbody>
+              {entries.map(([k, v]) => (
+                <tr key={k}>
+                  <td>{k}</td>
+                  {bars && (
+                    <td>
+                      <meter min="0" max={max} value={v} />
+                    </td>
+                  )}
+                  <td>{num(v, 3)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p>Unavailable</p>
+      )}
+    </>
+  );
+}
+
+function TrialDetails({ rows }) {
+  const [id, select] = useState(""),
+    [data, set] = useState(null);
+  const row = rows.find((r) => r.id === id) || rows.at(-1);
+  useEffect(() => {
+    let active = true;
+    set(null);
+    if (row?.id)
+      fetch("/history?id=" + encodeURIComponent(row.id))
+        .then((r) => {
+          if (!r.ok) throw Error();
+          return r.json();
+        })
+        .then((v) => {
+          if (active) set(v);
+        })
+        .catch(() => {
+          if (active) set({ error: true });
+        });
+    return () => {
+      active = false;
+    };
+  }, [row?.id]);
+  if (!row) return null;
+  const samples = data?.samples || [],
+    hw = data?.inventory;
+  const ram = samples.map((s) => s.ram_pct_end).filter(Number.isFinite);
+  return (
+    <section className="live history">
+      <h2>
+        <Database />
+        Results &amp; export
+      </h2>
+      <p>
+        Inspect a trial below. Overview cards use the latest trial. CSV covers
+        the selected workload.
+      </p>
+      <select
+        aria-label="Historical trial"
+        value={row.id}
+        onChange={(e) => select(e.target.value)}
+      >
+        {rows.map((r) => (
+          <option key={r.id} value={r.id}>
+            {names[r.arch]} · {new Date(r.timestamp * 1000).toLocaleString()} ·
+            #{r.trial}
+          </option>
+        ))}
+      </select>
+      <p>
+        {row.engine === "iperf3" ? "TCP goodput" : "Frame throughput"}{" "}
+        {num(row.gbps, 6)} Gbps ·{" "}
+        {row.loss_pct == null
+          ? "Frame loss unavailable"
+          : (row.sent - row.received).toLocaleString() +
+            " lost (" +
+            num(row.loss_pct, 4) +
+            "%)"}{" "}
+        · {row.engine === "iperf3" ? "TCP RTT" : "Latency"}{" "}
+        {num(row.tcp_rtt_us ?? row.latency_us)} µs · Package power{" "}
+        {num(row.package_watts)} W
+      </p>
+      {data?.error && (
+        <p role="alert">History unavailable. Refresh the server connection.</p>
+      )}
+      <details>
+        <summary>Hardware</summary>
+        <p>
+          {hw?.cpu?.model || "CPU unavailable"} · {hw?.cpu?.threads ?? "—"}{" "}
+          threads · Kernel {hw?.kernel || "—"} · {row.monitoring || "Unknown"}{" "}
+          monitoring
+        </p>
+        <h3>RAM usage · %</h3>
+        {ram.length > 1 ? <Spark id="ram" data={ram} /> : <p>No RAM history</p>}
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Elapsed (s)</th>
+                <th>Window (s)</th>
+                <th>RAM %</th>
+                <th>Collection (ms)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {samples.map((s, i) => (
+                <tr key={i}>
+                  <td>{num(s.elapsed_s, 3)}</td>
+                  <td>{num(s.window_s, 3)}</td>
+                  <td>{num(s.ram_pct_end)}</td>
+                  <td>{num(s.collection_s * 1000)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <pre>{hw ? JSON.stringify(hw, null, 2) : "Inventory unavailable"}</pre>
+      </details>
+      <details>
+        <summary>Network interfaces</summary>
+        <DetailTable label="Counters per second" values={row.nic_per_s} />
+      </details>
+      <details>
+        <summary>CPU &amp; interrupts</summary>
+        <DetailTable label="SoftIRQ %" values={row.softirq_pct} bars />
+        <DetailTable label="IRQ %" values={row.irq_pct} bars />
+        <DetailTable label="Interrupt counts by CPU" values={row.interrupts} />
+      </details>
+      <details>
+        <summary>RSS &amp; queues</summary>
+        <DetailTable
+          label="RX packets per second"
+          values={row.queue_pps}
+          bars
+        />
+      </details>
+      <details>
+        <summary>Packet drops</summary>
+        {row.drop_analysis ? (
+          <DropAnalysis data={row.drop_analysis} />
+        ) : (
+          <p>Unavailable</p>
+        )}
       </details>
     </section>
   );
@@ -346,6 +513,10 @@ function App() {
   function download() {
     const lines = [
       [
+        "packetforge_version",
+        "run_id",
+        "fingerprint",
+        "monitoring",
         "schema_version",
         "test_type",
         "loopback",
@@ -371,6 +542,10 @@ function App() {
         "loss_pct",
       ],
       ...subset.map((r) => [
+        r.packetforge_version,
+        r.run_id,
+        r.fingerprint,
+        r.monitoring,
         r.schema_version,
         mock ? "demo" : r.loopback ? "smoke" : "forwarding",
         r.loopback,
@@ -551,6 +726,25 @@ function App() {
         </div>
         {err && <p>{err}</p>}
         {!mock && <LiveHardware />}
+        {!mock && Object.keys(server.issues || {}).length > 0 && (
+          <p role="status">
+            Excluded ·{" "}
+            {Object.entries(server.issues)
+              .map(([reason, n]) => n + " " + reason)
+              .join(" · ")}
+          </p>
+        )}
+        {!mock && new Set(subset.map((r) => r.fingerprint)).size > 1 && (
+          <p role="alert">
+            Different hardware fingerprints. Check the inventory before
+            comparing.
+          </p>
+        )}
+        {!mock && server.status === "Failed" && (
+          <p role="alert">
+            Test failed. Check the runner log and run manifest.
+          </p>
+        )}
         {!mock && (server.smoke_rows.length > 0 || smoke) && (
           <p>
             <button
@@ -683,6 +877,7 @@ function App() {
               : "Read-only · configure runner arguments at startup to enable tests"}
           </p>
         )}
+        {!mock && <TrialDetails rows={subset} />}
         <footer>
           <button
             className="primary"
@@ -700,7 +895,7 @@ function App() {
             <GitCompareArrows />
             Compare results
           </button>
-          <button disabled={!current} onClick={download}>
+          <button disabled={mock || !current || !!err} onClick={download}>
             <Download />
             Export report
           </button>

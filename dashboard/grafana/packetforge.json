@@ -20,7 +20,7 @@
     {
       "id": 1,
       "title": "Throughput",
-      "type": "stat",
+      "type": "timeseries",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -46,28 +46,18 @@
           "expr": "packetforge_gbps{job=\"packetforge\",loopback=\"false\"}",
           "instant": true,
           "range": false,
-          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
+          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream · {{profile}} · {{seconds}}s · {{pps}} pps",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           }
         }
-      ],
-      "options": {
-        "orientation": "horizontal",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        }
-      }
+      ]
     },
     {
       "id": 2,
       "title": "Packet rate",
-      "type": "stat",
+      "type": "timeseries",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -93,23 +83,13 @@
           "expr": "packetforge_mpps{job=\"packetforge\",loopback=\"false\"}",
           "instant": true,
           "range": false,
-          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
+          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream · {{profile}} · {{seconds}}s · {{pps}} pps",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           }
         }
-      ],
-      "options": {
-        "orientation": "horizontal",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        }
-      }
+      ]
     },
     {
       "id": 3,
@@ -140,7 +120,7 @@
           "expr": "avg without(core) (packetforge_cpu_percent{job=\"packetforge\",loopback=\"false\"})",
           "instant": true,
           "range": false,
-          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
+          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream · {{profile}} · {{seconds}}s · {{pps}} pps",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
@@ -187,7 +167,7 @@
           "expr": "packetforge_loss_percent{job=\"packetforge\",loopback=\"false\"}",
           "instant": true,
           "range": false,
-          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
+          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream · {{profile}} · {{seconds}}s · {{pps}} pps",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
@@ -234,7 +214,7 @@
           "expr": "packetforge_mpps{job=\"packetforge\",loopback=\"false\"}",
           "instant": true,
           "range": false,
-          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
+          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream · {{profile}} · {{seconds}}s · {{pps}} pps",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
@@ -281,7 +261,7 @@
           "expr": "packetforge_cpu_percent{job=\"packetforge\",loopback=\"false\"}",
           "instant": true,
           "range": false,
-          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps \u00b7 {{core}}",
+          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream · {{profile}} · {{seconds}}s · {{pps}} pps · {{core}}",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
@@ -328,7 +308,7 @@
           "expr": "packetforge_frames{job=\"packetforge\",loopback=\"false\"}",
           "instant": true,
           "range": false,
-          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps \u00b7 {{size}} B",
+          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream · {{profile}} · {{seconds}}s · {{pps}} pps · {{size}} B",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
@@ -375,7 +355,7 @@
           "expr": "packetforge_trial_timestamp_seconds{job=\"packetforge\",loopback=\"false\"} * 1000",
           "instant": true,
           "range": false,
-          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
+          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream · {{profile}} · {{seconds}}s · {{pps}} pps",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
@@ -392,6 +372,154 @@
           "values": false
         }
       }
+    },
+    {
+      "id": 10,
+      "title": "Memory usage",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 6,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "packetforge_ram_percent{job=\"packetforge\",loopback=\"false\"}",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream · {{profile}} · {{seconds}}s · {{pps}} pps",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "CPU package",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 22,
+        "w": 6,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "watt",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "packetforge_package_watts{job=\"packetforge\",loopback=\"false\"}",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream · {{profile}} · {{seconds}}s · {{pps}} pps",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "TRex latency",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 22,
+        "w": 6,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "µs",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "packetforge_latency_us{job=\"packetforge\",loopback=\"false\"}",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream · {{profile}} · {{seconds}}s · {{pps}} pps",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "TCP RTT",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 22,
+        "w": 6,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "µs",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "packetforge_tcp_rtt_us{job=\"packetforge\",loopback=\"false\"}",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream · {{profile}} · {{seconds}}s · {{pps}} pps",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          }
+        }
+      ]
     }
   ]
 }
