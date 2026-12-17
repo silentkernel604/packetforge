@@ -1,3 +1,15 @@
+# PacketForge
+
+PacketForge is a Linux network performance lab for comparing kernel, XDP and DPDK packet forwarding. Run throughput tests with iperf3 or TRex and watch per-core CPU usage, memory, NIC counters and interrupts as traffic flows.
+
+[![CI](https://github.com/silentkernel604/packetforge/actions/workflows/ci.yml/badge.svg)](https://github.com/silentkernel604/packetforge/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/silentkernel604/packetforge?include_prereleases)](https://github.com/silentkernel604/packetforge/releases)
+
+**Beta preparation.** Physical validation is pending. See [release readiness](docs/release-readiness-v1.0.0.md).
+
+[Quick start](#quick-start) · [Benchmark guide](benchmarks/README.md) · [Dashboard](dashboard/README.md) · [Architecture](docs/architecture.md)
+
+[![PacketForge dashboard with simulated data](dashboard/preview.png)](dashboard/README.md)
 
 ## The Story Behind PacketForge
 
@@ -7,15 +19,8 @@ The firewall appeared to be the bottleneck. The vendor and I couldn't explain th
 
 I built PacketForge to investigate those questions in a Linux lab and learn how eBPF, XDP and DPDK handle traffic. [Read the GCP case study and the tests I would run](docs/case-studies/gcp-virtual-firewall-throughput.md).
 
-# PacketForge
+## Key features
 
-PacketForge is a Linux network performance lab for comparing kernel, XDP and DPDK packet forwarding. Run throughput tests with iperf3 or TRex and watch per-core CPU usage, memory, NIC counters and interrupts as traffic flows.
-
-[Quick start](#quick-start) · [Benchmark guide](benchmarks/README.md) · [Dashboard](dashboard/README.md) · [Architecture](docs/architecture.md)
-
-[![PacketForge dashboard with simulated data](dashboard/preview.png)](dashboard/README.md)
-
-## Explore PacketForge
 
 Run `packetforge inspect` to see CPU, memory, NUMA, NIC, IRQ, virtualization and cloud details. Each benchmark saves an inventory automatically. Use `packetforge drops -i eth0` to see device counters alongside host-wide backlog and kernel drop reasons. [Read the measurement guide](docs/inspect-and-drops.md).
 
@@ -33,46 +38,9 @@ For isolated lab filtering, see the [Go and XDP firewall](cmd/packetforge/firewa
 
 Read the guides [What is eBPF?](docs/ebpf.md) and [What is XDP?](docs/xdp.md) for plain-English explanations, diagrams and technical walkthroughs.
 
-## Repository layout
+## Architecture
 
-```text
-packetforge/
-├── README.md
-├── LICENSE
-├── Makefile
-├── docs/
-│   ├── architecture.md
-│   ├── linux-networking.md
-│   ├── ebpf.md
-│   ├── xdp.md
-│   └── dpdk.md
-├── ebpf/
-│   ├── packet_monitor.bpf.c
-│   └── drop_monitor.bpf.c
-├── xdp/
-│   ├── packet_counter.bpf.c
-│   ├── firewall.bpf.c
-│   └── forwarder.bpf.c
-├── dpdk/
-│   ├── forwarder.h
-│   ├── main.c
-│   ├── forwarder.c
-│   └── statistics.c
-├── cmd/
-│   └── packetforge/
-├── benchmarks/
-│   ├── runner.py
-│   ├── metrics.py
-│   ├── traffic.py
-│   └── profiles/
-├── dashboard/
-├── monitoring/
-├── scripts/
-├── tests/
-└── results/
-```
-
-Start with [architecture](docs/architecture.md), [Linux networking](docs/linux-networking.md) or the [DPDK forwarder guide](docs/dpdk.md). See [hardware discovery and drop analysis](docs/inspect-and-drops.md) for counter sources and scope. The monitoring directory is reserved for future modules. The terminal dashboard remains available in the Python CLI.
+Linux socket probes and kernel tracepoints observe traffic. XDP programs run on ingress. DPDK polls its own devices. The Python runner records trial evidence and the Go server validates saved results for React and Prometheus. See [architecture](docs/architecture.md), [Linux networking](docs/linux-networking.md) and [DPDK](docs/dpdk.md).
 
 ## Quick start
 
@@ -105,7 +73,21 @@ sudo python3 scripts/smoke.py
 
 Full monitoring requires permission to load BPF programs and open a raw packet socket. Containers may deny these even as root. Use a permitted Linux host or select stats-only mode. If clang lacks a BPF target, run `make CLANG=/usr/bin/clang`.
 
-## Reading the display
+## Installation and CLI
+
+See [installation](docs/installation.md) for Ubuntu 24.04, Debian 13, the Linux amd64 CLI archive and removal instructions. Try the [CLI walkthrough](docs/quickstart.md).
+
+```sh
+packetforge version
+packetforge doctor
+packetforge inspect
+```
+
+## Benchmarking and example results
+
+Read the [measurement methodology](docs/benchmark-methodology.md), [result contract](docs/results-schema.md) and [physical validation plan](docs/validation/methodology.md). A synthetic example with 5,000 delivered 64-byte frames in five seconds gives 1,000 PPS and 0.000512 frame Gbps. This is a calculation check only.
+
+## Hardware monitoring
 
 The default window is one second. Rates use actual monotonic elapsed time. Counts and shares cover the last interval.
 
@@ -156,6 +138,14 @@ Requires kernel XDP BPF link support and permission to load BPF and administer t
 
 `make test` includes synthetic untagged, VLAN, stacked VLAN, short-frame and rate tests. On a disposable Linux test host with loopback XDP support, run `sudo python3 scripts/smoke.py --xdp` after building to verify both probes and UDP delivery.
 
+
+## Supported environments and documentation
+
+See [hardware support](docs/hardware-support.md), [limitations](docs/limitations.md), [troubleshooting](docs/troubleshooting.md), [changelog](CHANGELOG.md), [roadmap](ROADMAP.md) and [release process](docs/release-process.md).
+
+## Contributing and security
+
+Follow the [contributing guide](CONTRIBUTING.md) and [security policy](SECURITY.md). Use isolated lab interfaces and review inventory before sharing results.
 
 ## License
 

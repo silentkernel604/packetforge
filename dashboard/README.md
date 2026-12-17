@@ -31,7 +31,7 @@ Start test launches the configured runner. Stop sends an interrupt to that proce
 
 The default view, comparison dialog and forwarding export use only forwarding trials. A directory containing only smoke tests starts with empty forwarding cards. The separate diagnostic view has its own history and CSV export. Comparison is disabled there.
 
-- `/api` returns forwarding trials in `rows` and diagnostics in `smoke_rows`. Each trial carries `loopback`. The dashboard also treats an interface named `lo` as loopback for older files. Files lacking both indicators retain their previous classification. Check ambiguous historical data before importing it.
+- `/api` returns forwarding trials in `rows` and diagnostics in `smoke_rows`. Each trial carries `loopback`. Loopback trials must declare the matching flag and interface. Historical trials missing schema or raw measurements stay outside the score views. Check ambiguous historical data before importing it.
 - CSV includes `test_type`, `loopback`, peak CPU and RAM percentages, interval count and missed samples. The smoke export is named `packetforge-smoke.csv`.
 - `/metrics` keeps forwarding series such as `packetforge_gbps{loopback="false"}` separate from `packetforge_smoke_gbps{loopback="true"}`. Reimport the bundled Grafana dashboard after upgrading. Its queries exclude old, unlabeled series that could contain smoke tests.
 - `/live` serves the newest active [hardware interval](../benchmarks/README.md#hardware-timeline) under the results root. The browser shows up to 20 recent observations and expandable counters. If multiple runs overlap, only the most recently updated run appears. Samples expire after three seconds. Live readings are provisional and never enter the comparison or Prometheus trial metrics.

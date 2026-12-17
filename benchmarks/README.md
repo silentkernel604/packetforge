@@ -56,9 +56,9 @@ Use isolated ports. Aggregate counters can detect inconsistent measurements but 
 
 ## Trial schema
 
-Completed trial JSON uses [schema version 1](trial-v1.schema.json). See the [example XDP trial](../tests/xdp-trial-v1.json). The schema describes each trial file. Capacity summaries and hardware interval streams are separate formats. The writer and both readers also check relationships between fields, including per-direction attribution. Unknown or malformed versions are rejected. Unversioned records retain legacy defaults and must still pass the current evidence checks. Rerun historical XDP measurements missing per-direction offers or TCP byte counters.
+Completed trial JSON uses [schema version 1](trial-v1.schema.json). See the [example XDP trial](../tests/xdp-trial-v1.json). The schema describes each trial file. Capacity summaries and hardware interval streams are separate formats. The writer and both readers also check relationships between fields, including per-direction attribution. Unknown or malformed versions are rejected. Unversioned files are diagnostic only. Readers require raw evidence before scoring standalone v1 files. Rerun historical XDP measurements missing per-direction offers or TCP byte counters.
 
-`flows` counts simultaneous streams **per active direction**. The runner uses the same value for iperf3 parallelism and trial metadata. TCP single and bidirectional use one stream per direction. TCP multiple uses four. Readers correct the old TCP multiple value of one in memory, leaving source files untouched.
+`flows` counts simultaneous streams **per active direction**. The runner uses the same value for iperf3 parallelism and trial metadata. TCP single and bidirectional use one stream per direction. TCP multiple uses four. Rerun old trials with incorrect stream metadata.
 
 ## TCP goodput
 
@@ -105,7 +105,7 @@ Each run saves [hardware discovery](../docs/inspect-and-drops.md) in `metadata/i
 
 ## Hardware timeline
 
-During each measured traffic call a background thread samples the host once a second. Linux and XDP use interface statistics and available ethtool counters. DPDK reads both ports through telemetry, including driver statistics and available PacketForge polling counters. Sampling adds some host CPU and disk activity. Use the same monitoring setup for each architecture.
+The default `--monitoring detailed` includes driver counters, trace reasons where available, frequency and CPU temperature. Standard adds IRQ and queue measurements to CPU, RAM and interface totals. Use `--monitoring minimal` for the smallest polling workload. Mandatory queue and XDP validation still run at the boundaries. Sampling defaults to one second. Select `--sample-interval 0.25` through `--sample-interval 10` in seconds. Each JSONL row records actual window and collection times, resets, optional collector errors, rates and available per-core tick fractions. Queue imbalance is the largest observed RX rate divided by the mean for that device. Check completeness first. Hardware summary offsets bracket the traffic call. Review [monitoring overhead](../docs/validation/monitoring-overhead.md). Linux and XDP use interface statistics and available ethtool counters. DPDK reads both ports through telemetry, including driver statistics and available PacketForge polling counters. Sampling adds some host CPU and disk activity. Use the same monitoring setup for each architecture.
 
 For a trial named `tcp-single-1.json`, the runner writes the following files in the output directory.
 
@@ -121,6 +121,6 @@ Inspect the intervals with jq, replacing the path with your run directory.
 jq -c '{elapsed_s, window_s, cpu_pct, ram_pct_end, queues, interrupts}' results/smoke/tcp-single-1.jsonl
 ```
 
-The last interval can be shorter than one second. Windows under 0.5 seconds still contribute counters but are excluded from CPU peaks because a few ticks can distort the percentage. RAM peaks include the initial reading. A failed poll or skipped deadline increases `missed`. The next sample spans the gap. Use `window_s` when calculating rates. An interrupted run can leave partial JSONL for diagnosis. Only completed JSON trials enter comparisons.
+The last interval can be shorter than one second. Windows shorter than half the requested interval still contribute counters but are excluded from CPU peaks because a few ticks can distort the percentage. RAM peaks include the initial reading. A failed poll or skipped deadline increases `missed`. The next sample spans the gap. Use `window_s` when calculating rates. An interrupted run can leave partial JSONL for diagnosis. Only completed JSON trials enter comparisons.
 
 These observations cover the traffic call, including generator startup and teardown. CPU percentages are interval averages and RAM is sampled at an instant. Brief spikes can be missed. Queue packet counts show activity. Check driver-specific drop, missed-packet or ring-full counters for evidence of congestion within an interval. Exact saturation timing requires finer instrumentation.
