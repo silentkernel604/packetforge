@@ -21,7 +21,7 @@ def review(root):
                 raise ValueError("unsafe trial filename")
             row = json.loads((p.parent/name).read_text())
             validate(row)
-            if row["loopback"] or not eligible(row) or not committed(p.parent,name,row):
+            if row.get("environment") != "physical" or row["loopback"] or not eligible(row) or not committed(p.parent,name,row):
                 continue
             key = (row["arch"],row["mode"],row["profile"],row["seconds"],row.get("pps"),
                    row.get("tcp_mbps"),row["flows"],row.get("fingerprint"),row.get("monitoring"))

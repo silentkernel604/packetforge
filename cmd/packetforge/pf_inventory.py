@@ -93,7 +93,9 @@ def nic_info(path, interrupts):
         speed = int(m[1]) if m else None
     features = fields(command("ethtool", "-k", name))
     features.pop("Features for "+name, None)
-    return dict(model=model, vendor_id=read(pci/"vendor"), device_id=read(pci/"device"),
+    virtual_type = {"gve":"gVNIC", "virtio_net":"virtio", "ena":"ENA", "hv_netvsc":"Hyper-V",
+                    "vmxnet3":"VMXNET3"}.get(driver)
+    return dict(virtual_nic_type=virtual_type, model=model, vendor_id=read(pci/"vendor"), device_id=read(pci/"device"),
                 bus=info.get("bus-info") or (pci.name if (pci/"config").exists() else None),
                 driver=driver, driver_version=info.get("version") or read(device/"driver/module/version"),
                 firmware=info.get("firmware-version"), numa_node=integer(pci/"numa_node"),

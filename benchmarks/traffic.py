@@ -120,12 +120,21 @@ def trex(args, name):
 def iperf(args, name):
     cmd = ["iperf3", "-J", "-c", args.iperf, "-t", str(args.seconds),
            "-P", str(flow_count(name)), "-b", f"{getattr(args, 'tcp_mbps', 10)}M"]
+    if getattr(args, "cloud", None):
+        cmd[-1] = f"{args.stream_mbps}M"
+        cmd.extend(["-B", args.source])
+        if name == "udp-single":
+            cmd.extend(["-u", "-l", "1200"])
     if name == "tcp-bidirectional":
         cmd.append("--bidir")
     if args.client:
         cmd = ["ssh", "-oBatchMode=yes", "-oConnectTimeout=5", "--", args.client] + cmd
     raw = subprocess.check_output(cmd, timeout=args.seconds+20)
     report = json.loads(raw)
+    if getattr(args, "cloud", None):
+        sockets = report["start"]["connected"]
+        if not sockets or any(s["local_host"] != args.source or s["remote_host"] != args.iperf for s in sockets):
+            raise ValueError("unexpected iperf endpoints")
     end = report["end"]
     parallel = report["start"]["test_start"]["num_streams"]
     if parallel != flow_count(name):
@@ -135,6 +144,15 @@ def iperf(args, name):
         summaries.append(end["sum_received_bidir_reverse"])
     rates = [v["bits_per_second"] for v in summaries]
     delivery = [v["bytes"] for v in summaries]
+    if name == "udp-single":
+        sent = end["sum_sent"]["packets"]
+        received = delivery[0] // 1200
+        if sent <= 0 or delivery[0] % 1200 or not 0 < received <= sent:
+            raise ValueError("invalid UDP delivery")
+        return dict(sent=sent, received=received, loss_pct=100*(sent-received)/sent,
+                    gbps=rates[0]/1e9, parallel=parallel, receiver_bps=rates,
+                    receiver_seconds=[summaries[0]["seconds"]], delivered=delivery,
+                    engine_version=report["start"].get("version"))
     rtts = [s["sender"]["mean_rtt"] for s in end["streams"] if s["sender"].get("mean_rtt")]
     return dict(gbps=sum(rates)/1e9, parallel=parallel, receiver_bps=rates,
                 receiver_seconds=[v["seconds"] for v in summaries],

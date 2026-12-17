@@ -38,6 +38,12 @@ type DropAnalysis struct {
 }
 
 type Trial struct {
+	Environment string      `json:"environment"`
+	NetworkPath string      `json:"network_path,omitempty"`
+	Stream      int         `json:"stream_mbps,omitempty"`
+	Budget      int         `json:"budget_mbps,omitempty"`
+	Ceiling     *int        `json:"configured_ceiling_mbps,omitempty"`
+	Proof       *cloudProof `json:"cloud_proof,omitempty"`
 	path        string
 	ID          string             `json:"id"`
 	Fingerprint string             `json:"fingerprint"`
@@ -186,7 +192,7 @@ func (s *server) discover() ([]Trial, map[string]int) {
 					t.Flows = 8
 				}
 			}
-			if t.Engine == "iperf3" && t.TCP == 0 {
+			if t.Engine == "iperf3" && t.Profile != "udp-single" && t.TCP == 0 {
 				t.TCP = 10
 			}
 			t.Loopback = t.Loopback || slices.Contains(t.Interfaces, "lo")
@@ -279,10 +285,17 @@ func (s *server) metrics(w http.ResponseWriter, r *http.Request) {
 		labels += fmt.Sprintf(",rxq=\"%d\",workers=\"%d\"", t.Queue.RXQ, t.Queue.Workers)
 		labels += fmt.Sprintf(",monitoring=%q", t.Monitoring)
 		labels += fmt.Sprintf(`,loopback="%t"`, t.Loopback)
+		labels += fmt.Sprintf(`,environment=%q,network_path=%q,budget_mbps="%d",stream_mbps="%d"`, t.Environment, t.NetworkPath, t.Budget, t.Stream)
+		if t.Ceiling != nil {
+			labels += fmt.Sprintf(`,configured_ceiling_mbps="%d"`, *t.Ceiling)
+		}
 		latest[labels] = t
 	}
 	for labels, t := range latest {
 		prefix := "packetforge_"
+		if t.NetworkPath == "direct" {
+			prefix += "baseline_"
+		}
 		if t.Loopback {
 			prefix += "smoke_"
 		}

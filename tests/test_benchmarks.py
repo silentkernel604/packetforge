@@ -403,4 +403,4 @@ class ResultTests(unittest.TestCase):
                 except ValueError:
                     valid = False
                 self.assertEqual(valid, item["valid"])
-                self.assertEqual(valid and not row["loopback"], item["comparable"])
+                self.assertEqual(valid and not row["loopback"] and row.get("network_path") != "direct", item["comparable"])

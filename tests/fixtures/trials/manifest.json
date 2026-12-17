@@ -190,5 +190,65 @@
     "valid": false,
     "reason": "impossible score",
     "comparable": false
+  },
+  {
+    "file": "valid/cloud-routed.json",
+    "valid": true,
+    "comparable": true,
+    "reason": "cloud-routed"
+  },
+  {
+    "file": "valid/cloud-udp.json",
+    "valid": true,
+    "comparable": true,
+    "reason": "cloud-udp"
+  },
+  {
+    "file": "valid/cloud-direct.json",
+    "valid": true,
+    "comparable": false,
+    "reason": "cloud-direct"
+  },
+  {
+    "file": "invalid/cloud-budget.json",
+    "valid": false,
+    "comparable": false,
+    "reason": "cloud-budget"
+  },
+  {
+    "file": "invalid/cloud-ceiling.json",
+    "valid": false,
+    "comparable": false,
+    "reason": "cloud-ceiling"
+  },
+  {
+    "file": "invalid/cloud-bypass.json",
+    "valid": false,
+    "comparable": false,
+    "reason": "cloud-bypass"
+  },
+  {
+    "file": "invalid/cloud-wire.json",
+    "valid": false,
+    "comparable": false,
+    "reason": "cloud-wire"
+  },
+  {
+    "file": "invalid/cloud-path.json",
+    "valid": false,
+    "comparable": false,
+    "reason": "cloud-path"
+  },
+  {
+    "file": "invalid/cloud-udp-loss.json",
+    "valid": false,
+    "comparable": false,
+    "reason": "cloud-udp-loss"
+  },
+  {
+    "file": "invalid/cloud-mislabel.json",
+    "valid": false,
+    "comparable": false,
+    "reason": "cloud-mislabel"
   }
 ]

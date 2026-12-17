@@ -1,5 +1,6 @@
 """Semantic checks shared by the trial writer and comparison reader."""
 import math
+import cloud
 
 from forwarding import counts, valid_stage
 from traffic import MATRIX, TCP, flow_count
@@ -69,14 +70,15 @@ def validate(row):
     version = row["schema_version"]
     if type(version) is not int or version != VERSION:
         raise ValueError("unsupported benchmark schema version")
-    tcp = profile in TCP
+    cloud.validate(row)
+    tcp = profile in TCP or profile == cloud.UDP
     if not (row.get("arch") in ("linux", "xdp", "dpdk")
             and row.get("mode") in ("functional", "sustained", "capacity")
             and isinstance(profile, str) and (tcp or profile in MATRIX)
             and row.get("engine") == ("iperf3" if tcp else "trex")
             and type(row.get("loopback")) is bool
             and counts([row.get("trial"), row.get("seconds"), row.get("flows"),
-                        row.get("tcp_mbps" if tcp else "pps")], 4)
+                        row.get("stream_mbps" if profile == cloud.UDP else "tcp_mbps" if tcp else "pps")], 4)
             and (2 <= row["flows"] <= 64 if profile == "multiple" else row["flows"] == flow_count(profile))
             and all(type(row.get(k)) in (float, int) and math.isfinite(row[k])
                     for k in ("timestamp", "gbps"))
@@ -103,8 +105,16 @@ def measurement(r):
     if r["loopback"] and (r["engine"] != "iperf3" or r["arch"] != "linux"):
         return False
     if r["engine"] == "iperf3":
-        if (r["mode"] == "capacity" or any(r.get(k) is not None for k in
-                ("wire_gbps","loss_pct","mpps","pps","frame_counts","sent","received"))
+        forbidden = ["wire_gbps","mpps","pps","frame_counts"]
+        if profile == cloud.UDP:
+            sent, received = r.get("sent"), r.get("received")
+            if (not counts([sent,received],2) or received > sent or rx[0] != received*1200
+                    or not close(r.get("loss_pct"),100*(sent-received)/sent)):
+                return False
+            forbidden.append("tcp_mbps")
+        else:
+            forbidden.extend(["loss_pct","sent","received"])
+        if (r["mode"] == "capacity" or any(r.get(k) is not None for k in forbidden)
                 or type(r.get("parallel")) is not int or r["parallel"] != r["flows"]):
             return False
         times, rates = r.get("receiver_seconds"), r.get("receiver_bps")

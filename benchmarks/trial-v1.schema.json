@@ -5,6 +5,20 @@
   "required": ["schema_version", "arch", "engine", "profile", "mode", "trial", "seconds", "timestamp", "loopback", "flows", "gbps"],
   "properties": {
     "schema_version": {"const": 1},
+    "environment": {"enum":["unknown","virtual-lab","physical","loopback","cloud-vm"]},
+    "network_path": {"enum":["direct","routed"]},
+    "budget_mbps": {"type":"integer","minimum":1,"maximum":10000},
+    "stream_mbps": {"type":"integer","minimum":1,"maximum":10000},
+    "configured_ceiling_mbps": {"type":["integer","null"],"minimum":1,"maximum":1000000},
+    "cloud_proof": {
+      "type":"object","required":["source","server","devices","byte_deltas"],
+      "properties":{
+        "source":{"type":"string","format":"ipv4"},
+        "server":{"type":"string","format":"ipv4"},
+        "devices":{"type":"array","uniqueItems":true,"minItems":1,"maxItems":2,"items":{"type":"string","minLength":1}},
+        "byte_deltas":{"type":"array","minItems":2,"maxItems":4,"items":{"$ref":"#/$defs/positive"}}
+      }
+    },
     "inventory_file": {"const": "metadata/inventory.json"},
     "drop_analysis": {"type": ["object", "null"]},
     "arch": {"enum": ["linux", "xdp", "dpdk"]},
@@ -30,12 +44,27 @@
   },
   "allOf": [
     {
+      "if":{"required":["environment"],"properties":{"environment":{"const":"cloud-vm"}}},
+      "then":{
+        "required":["network_path","interfaces","budget_mbps","stream_mbps","cloud_proof"],
+        "properties":{"arch":{"const":"linux"},"loopback":{"const":false},"mode":{"const":"functional"},"engine":{"const":"iperf3"},"seconds":{"maximum":60}},
+        "if":{"properties":{"network_path":{"const":"direct"}}},
+        "then":{"properties":{"interfaces":{"type":"array","minItems":1,"maxItems":1},"cloud_proof":{"properties":{"byte_deltas":{"maxItems":2}}}}},
+        "else":{"properties":{"interfaces":{"type":"array","minItems":2,"maxItems":2,"uniqueItems":true},"cloud_proof":{"properties":{"byte_deltas":{"minItems":4}}}}}
+      },
+      "else":{"not":{"anyOf":[{"required":["network_path"]},{"required":["budget_mbps"]},{"required":["configured_ceiling_mbps"]},{"required":["stream_mbps"]},{"required":["cloud_proof"]}]}}
+    },
+    {
+      "if":{"properties":{"profile":{"const":"udp-single"}}},
+      "then":{"required":["environment","sent","received","loss_pct"],"properties":{"environment":{"const":"cloud-vm"},"tcp_mbps":{"type":"null"}}},
+      "else":{"if":{"properties":{"engine":{"const":"iperf3"}}},"then":{"required":["tcp_mbps"],"properties":{"tcp_mbps":{"$ref":"#/$defs/positive"}}}}
+    },
+    {
       "if": {"properties": {"engine": {"const": "iperf3"}}},
       "then": {
-        "required": ["tcp_mbps","delivered","receiver_seconds","receiver_bps","parallel"],
+        "required": ["delivered","receiver_seconds","receiver_bps","parallel"],
         "properties": {
-          "tcp_mbps": {"$ref": "#/$defs/positive"},
-          "profile": {"enum": ["tcp-single", "tcp-multiple", "tcp-bidirectional"]}
+          "profile": {"enum": ["udp-single","tcp-single", "tcp-multiple", "tcp-bidirectional"]}
         }
       },
       "else": {

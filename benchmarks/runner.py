@@ -1,5 +1,6 @@
 """Run one prepared DUT configuration at a time, then compare matching trials."""
 import argparse
+import cloud
 import csv
 import ipaddress
 import json
@@ -89,6 +90,11 @@ def run(args, names):
     probes = {}
     args.monitoring = getattr(args,"monitoring","detailed")
     args.sample_interval = getattr(args,"sample_interval",1.0)
+    is_cloud = bool(getattr(args, "cloud", None))
+    if not is_cloud:
+        args.environment = ("loopback" if args.interfaces == ["lo"] else
+                            getattr(args, "environment", None) or
+                            ("physical" if getattr(args, "lab", None) else "unknown"))
     with execution(args,names) as run_state, ExitStack() as stack:
         if args.arch != "dpdk":
             for dev in args.interfaces:
@@ -107,7 +113,12 @@ def run(args, names):
         args.drop_sample = stack.enter_context(pf_drops.trace(attach, trace_enabled))
         snapshot(args, probes)
         hardware = inventory()
-        hardware["benchmark"] = {"arch": args.arch, "interfaces": args.interfaces}
+        metadata = dict(environment=args.environment)
+        if is_cloud:
+            metadata.update(network_path=args.network_path, budget_mbps=args.budget_mbps,
+                            configured_ceiling_mbps=args.configured_ceiling_mbps,
+                            stream_mbps=args.stream_mbps)
+        hardware["benchmark"] = dict(arch=args.arch, interfaces=args.interfaces, **metadata)
         if args.arch == "dpdk" and getattr(args, "socket", None):
             ports, rss = {}, {}
             telemetry(args.socket, rss, devices=ports)
@@ -121,7 +132,7 @@ def run(args, names):
         publish(args.output/inventory_file,hardware)
         for name in names:
             mode = getattr(args, "mode", "functional")
-            tcp = name in TCP
+            tcp = name in TCP or name == cloud.UDP
 
             def attempt(percent, trial):
                 run_args = argparse.Namespace(**vars(args))
@@ -137,12 +148,16 @@ def run(args, names):
                 prefix = f"{name}-{percent}pct" if percent else name
                 run_args.timeline = f"{prefix}-{trial}.jsonl"
                 run_args.profile = name
-                run_args.loopback = tcp and not args.client
+                run_args.loopback = tcp and not args.client and not is_cloud
                 run_state.state("running")
                 with context as start:
                     if args.arch == "xdp":
                         before = sample()
+                    if is_cloud:
+                        before = cloud.observe(args)
                     result = measure(run_args, probes, start)
+                    if is_cloud:
+                        result["cloud_proof"] = cloud.evidence(args, before, cloud.observe(args), result["delivered"])
                     if args.arch == "xdp":
                         proof = verify(before, sample(), result["delivered"],
                                        name in ("bidirectional", "tcp-bidirectional"),
@@ -161,10 +176,10 @@ def run(args, names):
                               engine="iperf3" if tcp else "trex", pps=None if tcp else run_args.pps,
                               mode=mode, percent=percent, precheck=check,
                               flows=flow_count(name, getattr(args,"flows",8)),
-                              tcp_mbps=args.tcp_mbps if tcp else None,
+                              tcp_mbps=(args.stream_mbps if is_cloud else args.tcp_mbps) if name in TCP else None,
                               host=socket.gethostname(), timestamp=time.time(),
                               interfaces=args.interfaces, loopback=run_args.loopback,
-                              **result)
+                              **metadata, **result)
                 record = json.loads(json.dumps(record, allow_nan=False))
                 validate(record)
                 run_state.trial(f"{prefix}-{trial}.json",record,eligible(record))
@@ -206,6 +221,9 @@ def compare(paths):
             if not eligible(row):
                 print(f"excluding inconclusive sample {file}",file=sys.stderr)
                 continue
+            if row.get("network_path") == "direct":
+                print(f"excluding direct baseline {file}", file=sys.stderr)
+                continue
             if row.get("loopback") or "lo" in (row.get("interfaces") or []):
                 raise ValueError("loopback smoke tests cannot be compared as forwarding results")
             fingerprints.add(row.get("fingerprint"))
@@ -217,11 +235,13 @@ def compare(paths):
                     row.get("tcp_mbps",10 if row["engine"]=="iperf3" else None))
             key += (report.get("rxq"), report.get("workers") or report.get("rxq"))
             key += (row.get("monitoring","legacy"),APP_VERSION)
+            key += (row.get("environment","unknown"), row.get("network_path",""),
+                    row.get("budget_mbps"), row.get("configured_ceiling_mbps"), row.get("stream_mbps"))
             groups.setdefault(key, {}).setdefault(row["arch"], []).append(row)
     if len(fingerprints)>1:
         print("WARNING: different hardware configuration fingerprints",file=sys.stderr)
     output = csv.writer(sys.stdout)
-    output.writerow(["engine","profile","seconds","pps","mode","flows","tcp_mbps","rxq","pollers_or_rxq","monitoring","exporter_version","metric",*ARCH])
+    output.writerow(["engine","profile","seconds","pps","mode","flows","tcp_mbps","rxq","pollers_or_rxq","monitoring","exporter_version","environment","network_path","budget_mbps","configured_ceiling_mbps","stream_mbps","metric",*ARCH])
     for key, arches in groups.items():
         detailed = sorted({k for rows in arches.values() for row in rows for k in row if "/" in k})
         for field in ("samples", *FIELDS, *detailed):
@@ -257,12 +277,15 @@ def main():
     r.add_argument("--repeat", type=int, default=3)
     r.add_argument("--pps", type=int)
     r.add_argument("--mode", choices=["functional", "sustained", "capacity"], default="functional")
+    r.add_argument("--cloud", type=Path, help="isolated cloud path and budget JSON")
+    r.add_argument("--stream-mbps", type=int, help="cloud iperf3 target per stream and direction")
+    r.add_argument("--environment", choices=["virtual-lab","physical"])
     r.add_argument("--lab", type=Path)
     r.add_argument("--percent", type=int)
     r.add_argument("--flows", type=int, default=8)
     r.add_argument("--tcp-mbps", type=int, default=10)
     r.add_argument("--output", required=True, type=Path)
-    r.add_argument("--profiles", nargs="+", choices=[*MATRIX,*TCP])
+    r.add_argument("--profiles", nargs="+", choices=[*MATRIX,*TCP,cloud.UDP])
     args = parser.parse_args()
     if args.command=="plan":
         if args.percent:
@@ -279,7 +302,7 @@ def main():
         parser.error("sample interval must be 0.25 to 10 seconds")
     if args.mode != "functional" and args.pps is not None:
         parser.error("--pps is functional only")
-    if args.pps is None:
+    if args.pps is None and not args.cloud:
         args.pps = 12000
     if (args.arch == "xdp") != args.forward:
         parser.error("XDP trials require explicit --forward on two isolated lab ports")
@@ -289,12 +312,19 @@ def main():
             args.arch != "linux" or args.interfaces != ["lo"] or args.client):
         parser.error("loopback testing requires linux --interfaces lo without SSH")
     names = args.profiles or (list(MATRIX) if args.trex else []) + (TCP if args.iperf else [])
-    if not names or any(not (args.iperf if n in TCP else args.trex) for n in names):
+    if not names or any(not (args.iperf if n in TCP or n == cloud.UDP else args.trex) for n in names):
         parser.error("provide --trex and/or --iperf for selected profiles")
-    if args.iperf and not args.client and not ipaddress.ip_address(args.iperf).is_loopback:
+    if not args.cloud and args.iperf and not args.client and not ipaddress.ip_address(args.iperf).is_loopback:
         parser.error("provide --client for an external iperf3 endpoint")
     try:
-        configure(args, names)
+        if args.cloud:
+            if args.tcp_mbps != 10:
+                parser.error("use --stream-mbps for cloud tests")
+            cloud.configure(args, names)
+        else:
+            if args.stream_mbps is not None or cloud.UDP in names or (args.lab and args.environment == "virtual-lab"):
+                parser.error("cloud rates and UDP iperf require --cloud, --lab requires physical ports")
+            configure(args, names)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     def interrupt(*_):

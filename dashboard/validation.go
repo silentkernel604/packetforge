@@ -101,7 +101,7 @@ func (t Trial) validXDP() bool {
 
 func (t Trial) validProfile() bool {
 	switch t.Profile {
-	case "tcp-single", "tcp-bidirectional", "tcp-multiple":
+	case "udp-single", "tcp-single", "tcp-bidirectional", "tcp-multiple":
 		return t.Engine == "iperf3"
 	case "64", "128", "256", "512", "1024", "1518", "imix", "single", "multiple", "bidirectional":
 		return t.Engine == "trex"
@@ -113,7 +113,7 @@ func (t *Trial) accept(data []byte) bool {
 	if t.Monitoring != "" && t.Monitoring != "minimal" && t.Monitoring != "standard" && t.Monitoring != "detailed" {
 		return false
 	}
-	if t.Time <= 0 || t.Gbps == nil || *t.Gbps < 0 || (t.Load != nil && !*t.Load) {
+	if !t.validEnvironment() || t.Time <= 0 || t.Gbps == nil || *t.Gbps < 0 || (t.Load != nil && !*t.Load) {
 		return false
 	}
 	switch t.Arch {
@@ -137,7 +137,7 @@ func (t *Trial) accept(data []byte) bool {
 	}
 	if string(t.Version) != "1" || t.TrialNumber < 1 || t.Seconds < 1 || !t.validProfile() ||
 		(t.Mode != "functional" && t.Mode != "sustained" && t.Mode != "capacity") ||
-		(t.Engine == "iperf3" && t.TCP < 1) || (t.Engine == "trex" && t.PPS < 1) {
+		(t.Engine == "iperf3" && t.Profile != "udp-single" && t.TCP < 1) || (t.Engine == "trex" && t.PPS < 1) {
 		return false
 	}
 	if t.Profile == "multiple" {

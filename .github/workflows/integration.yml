@@ -38,7 +38,7 @@ jobs:
         if: inputs.runner == 'hosted'
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang libbpf-dev iproute2
+          sudo apt-get install -y clang libbpf-dev iproute2 iperf3
       - name: Build as the runner account
         run: |
           make all firewall
@@ -51,6 +51,8 @@ jobs:
           sudo -n unshare --net sh -ec 'ip link set lo up; make test-drops; python3 scripts/smoke.py --xdp; ! ip -details link show lo | grep -q "prog/xdp"'
           sudo -n unshare --net env PF_TEST_KERNEL=1 "$RUNNER_TEMP/packetforge-kernel.test" -test.v -test.run '^TestKernel$' | tee kernel.log
           grep -F -- '--- PASS: TestKernel' kernel.log
+      - name: Exercise direct and routed paths in temporary namespaces
+        run: sudo -n unshare --mount --net --mount-proc bash tests/cloud_paths.sh
       - name: Verify cleanup
         if: always()
         run: |

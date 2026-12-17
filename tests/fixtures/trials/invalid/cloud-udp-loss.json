@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "arch": "linux",
+  "profile": "udp-single",
+  "trial": 1,
+  "mode": "functional",
+  "engine": "iperf3",
+  "timestamp": 1,
+  "seconds": 5,
+  "tcp_mbps": null,
+  "flows": 1,
+  "loopback": false,
+  "interfaces": [
+    "lab0",
+    "lab1"
+  ],
+  "parallel": 1,
+  "delivered": [
+    1080000
+  ],
+  "receiver_seconds": [
+    5
+  ],
+  "receiver_bps": [
+    1728000
+  ],
+  "gbps": 0.001728,
+  "synthetic": true,
+  "environment": "cloud-vm",
+  "network_path": "routed",
+  "stream_mbps": 10,
+  "budget_mbps": 20,
+  "configured_ceiling_mbps": 50,
+  "cloud_proof": {
+    "devices": [
+      "lab0",
+      "lab1"
+    ],
+    "byte_deltas": [
+      5010000,
+      100,
+      100,
+      5010000
+    ],
+    "source": "10.81.0.10",
+    "server": "10.82.0.30"
+  },
+  "sent": 1000,
+  "received": 900,
+  "loss_pct": 0
+}

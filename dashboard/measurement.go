@@ -56,7 +56,15 @@ func (t Trial) measurement(data []byte) bool {
 	}
 	seconds := float64(t.Seconds)
 	if t.Engine == "iperf3" {
-		if t.Mode == "capacity" || t.PPS != 0 || t.Wire != nil || t.Mpps != nil || t.Loss != nil || r.Sent != nil || r.Received != nil || r.Frames != nil ||
+		if t.Profile == "udp-single" {
+			if t.TCP != 0 || t.Sent == 0 || t.Received == 0 || t.Sent < t.Received || t.Delivered[0]%1200 != 0 || t.Delivered[0]/1200 != t.Received ||
+				!matches(t.Loss, 100*float64(t.Sent-t.Received)/float64(t.Sent)) {
+				return false
+			}
+		} else if t.Loss != nil || r.Sent != nil || r.Received != nil {
+			return false
+		}
+		if t.Mode == "capacity" || t.PPS != 0 || t.Wire != nil || t.Mpps != nil || r.Frames != nil ||
 			r.Parallel != t.Flows || len(r.Times) != directions || len(r.Bps) != directions {
 			return false
 		}

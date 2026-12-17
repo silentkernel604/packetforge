@@ -50,6 +50,7 @@ function demo(t) {
 }
 const key = (r) =>
   [
+    r.environment, r.network_path, r.stream_mbps, r.budget_mbps, r.configured_ceiling_mbps,
     r.queue_validation?.rxq,
     r.queue_validation?.workers || r.queue_validation?.rxq,
     r.mode,
@@ -206,7 +207,7 @@ function LiveHardware() {
     <section className="live">
       <h2>
         <Activity />
-        Live hardware · {row.loopback
+        Live hardware · {row.environment} {row.network_path} · {row.loopback
           ? "Loopback smoke test"
           : names[row.arch]}{" "}
         · {row.profile}
@@ -518,6 +519,7 @@ function App() {
         "fingerprint",
         "monitoring",
         "schema_version",
+        "environment", "network_path", "budget_mbps", "configured_ceiling_mbps", "stream_mbps",
         "test_type",
         "loopback",
         "peak_ram_pct",
@@ -547,7 +549,8 @@ function App() {
         r.fingerprint,
         r.monitoring,
         r.schema_version,
-        mock ? "demo" : r.loopback ? "smoke" : "forwarding",
+        r.environment, r.network_path, r.budget_mbps, r.configured_ceiling_mbps, r.stream_mbps,
+        mock ? "demo" : r.loopback ? "smoke" : r.network_path === "direct" ? "baseline" : "forwarding",
         r.loopback,
         r.hardware?.peak_ram_pct,
         peak(r),
@@ -636,7 +639,7 @@ function App() {
               ) : (
                 <>
                   <Database />
-                  {smokeView ? "Loopback smoke tests" : "Forwarding trials"}
+                  {smokeView ? "Loopback smoke tests" : current?.network_path === "direct" ? "Direct baseline" : "Forwarding trials"}
                 </>
               )}
               <b>·</b>
@@ -675,7 +678,7 @@ function App() {
                     <option key={key(r)} value={key(r)}>
                       {mock
                         ? r.profile
-                        : r.mode +
+                        : [r.environment, r.network_path, r.mode].filter(Boolean).join(" · ") +
                           " · " +
                           r.engine +
                           " · " +
@@ -685,7 +688,7 @@ function App() {
                           "s" +
                           (r.pps
                             ? " · " + r.pps + " pps"
-                            : " · " + r.tcp_mbps + " Mbps/stream") +
+                            : " · " + (r.stream_mbps ?? r.tcp_mbps) + " Mbps/stream") +
                           (r.profile === "tcp-multiple"
                             ? " · " + r.flows + " streams"
                             : r.profile === "multiple"
@@ -768,6 +771,10 @@ function App() {
                 : "Smoke tests are excluded from comparisons."}
           </p>
         )}
+        {!mock && current && <p>
+          Environment · {current.environment}
+          {current.environment === "cloud-vm" && <> · guest-visible {current.network_path === "direct" ? "client baseline" : "Linux DUT"} · aggregate target budget {current.budget_mbps} Mbps · configured ceiling {current.configured_ceiling_mbps == null ? "unknown" : current.configured_ceiling_mbps + " Mbps"} · physical capacity unmeasured</>}
+        </p>}
         {current?.hardware && (
           <p>
             Hardware · {current.hardware.samples} intervals · peak core{" "}
@@ -791,7 +798,7 @@ function App() {
             </article>
           ))}
         </div>
-        {!smokeView && (
+        {!smokeView && current?.network_path !== "direct" && (
           <section>
             <h2>
               <ChartNoAxesColumn />
@@ -891,7 +898,7 @@ function App() {
             <Square />
             Stop
           </button>
-          <button disabled={smokeView || !current} onClick={() => show(true)}>
+          <button disabled={smokeView || current?.network_path === "direct" || !current} onClick={() => show(true)}>
             <GitCompareArrows />
             Compare results
           </button>
@@ -900,7 +907,7 @@ function App() {
             Export report
           </button>
         </footer>
-        {modal && current && !smokeView && (
+        {modal && current && current.network_path !== "direct" && !smokeView && (
           <dialog
             ref={(el) => el && !el.open && el.showModal()}
             onClose={() => show(false)}

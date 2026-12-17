@@ -31,12 +31,12 @@ class Run:
         self.root = args.output
         self.root.mkdir(parents=True, exist_ok=False, mode=0o700)
         self.info = dict(run_id=uuid.uuid4().hex, started=utc(), completed=None,
-                         packetforge_version=VERSION, git_commit=commit(), engines={},
+                         environment=getattr(args,"environment","unknown"), packetforge_version=VERSION, git_commit=commit(), engines={},
                          validation="pending", trials=[], failure=None, history=[])
         self.inconclusive = False
         self.state("created")
         (self.root/"metadata").mkdir()
-        keys = ("arch","interfaces","mode","seconds","repeat","pps","flows","tcp_mbps",
+        keys = ("environment","network_path","stream_mbps","budget_mbps","configured_ceiling_mbps","arch","interfaces","mode","seconds","repeat","pps","flows","tcp_mbps",
                 "percent","forward","no_bpf","monitoring","sample_interval")
         config = {k:getattr(args,k,None) for k in keys}
         publish(self.root/"metadata/configuration.json",dict(config,profiles=names))
