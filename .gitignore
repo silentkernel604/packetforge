@@ -6,3 +6,8 @@ test_xdp
 /results/*/
 /results/*.csv
 /dist/
+.terraform/
+*.tfstate*
+*.tfvars
+*.tfplan
+*.tfvars.json

@@ -1,0 +1,5 @@
+project = "replace-with-isolated-project-id"
+region = "us-central1"
+zone = "us-central1-a"
+machine_types = { client = "n2-standard-4", dut = "n2-standard-4", server = "n2-standard-4" }
+nic_type = "VIRTIO_NET"
