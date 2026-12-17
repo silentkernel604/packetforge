@@ -1,0 +1,45 @@
+name: Isolated lab integration
+on:
+  workflow_dispatch:
+    inputs:
+      isolated:
+        description: I authorize privileged checks on a disposable isolated lab machine
+        required: true
+        type: boolean
+permissions:
+  contents: read
+jobs:
+  authorize:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require owner dispatch from main
+        env:
+          ALLOWED: ${{ github.actor == github.repository_owner && github.ref == 'refs/heads/main' && inputs.isolated }}
+        run: test "$ALLOWED" = true
+  lab:
+    needs: authorize
+    environment: packetforge-lab
+    runs-on: [self-hosted, linux, packetforge-isolated]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build as the runner account
+        run: |
+          make all firewall
+          (cd cmd/packetforge/firewall && go test -c -o "$RUNNER_TEMP/packetforge-kernel.test")
+      - name: Check disposable devices and kernel programs
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo -n make test-xdp-pair
+          sudo -n unshare --net sh -ec 'ip link set lo up; make test-drops; python3 scripts/smoke.py --xdp; ! ip -details link show lo | grep -q "prog/xdp"'
+          sudo -n env PF_TEST_KERNEL=1 "$RUNNER_TEMP/packetforge-kernel.test" -test.v -test.run '^TestKernel$' | tee kernel.log
+          grep -F -- '--- PASS: TestKernel' kernel.log
+      - name: Verify cleanup
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/packetforge-kernel.test"
+          test ! -e /sys/class/net/dut0
+          test ! -e /sys/class/net/dut1
