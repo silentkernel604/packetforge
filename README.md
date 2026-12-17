@@ -1,12 +1,26 @@
 # PacketForge
 
+PacketForge is a Linux network performance lab for comparing kernel, XDP and DPDK packet forwarding. Run throughput tests with iperf3 or TRex and watch per-core CPU usage, memory, NIC counters and interrupts as traffic flows.
+
+[Quick start](#quick-start) · [Benchmark guide](benchmarks/README.md) · [Dashboard](dashboard/README.md) · [Architecture](docs/architecture.md)
+
+[![PacketForge dashboard with simulated data](dashboard/preview.png)](dashboard/README.md)
+
+## Why I built PacketForge
+
+I deployed a Linux-based virtual firewall on Google Cloud. From a test VM behind it, I could ping hosts on the internet without trouble. Then I tried moving a large file. Both uploads and downloads were painfully slow.
+
+The firewall appeared to be the bottleneck. The vendor and I couldn't explain the slowdown at first. I wanted to see what happened **on the firewall at the moment throughput stalled**. Was one CPU core saturated? Were packets piling up on one receive queue? Where could I see drops?
+
+I built PacketForge to investigate those questions in a Linux lab and learn how eBPF, XDP and DPDK handle traffic. [Read the GCP case study and the tests I would run](docs/case-studies/gcp-virtual-firewall-throughput.md).
+
+## Explore PacketForge
+
 Choose `packetforge xdp` for ingress analysis or `packetforge monitor` for bidirectional traffic on one Linux interface. In monitor mode, a socket filter counts traffic in per-CPU eBPF maps. Python reads one map entry per refresh. Packet payloads stay in the kernel.
 
 The [two-port XDP forwarder](docs/xdp.md#two-port-forwarding) runs only during explicitly enabled XDP benchmarks. The analyzer remains pass-through.
 
 Open the [React dashboard and Grafana setup guide](dashboard/README.md) to explore benchmark results. Build with `make dashboard`.
-
-[![PacketForge dashboard with simulated data](dashboard/preview.png)](dashboard/README.md)
 
 Compare prepared Linux, XDP and DPDK paths with the [benchmark runner](benchmarks/README.md). Choose [functional, sustained or capacity mode](benchmarks/modes.md). Preview the matrix with `python3 benchmarks/runner.py plan`.
 
@@ -136,3 +150,8 @@ Requires kernel XDP BPF link support and permission to load BPF and administer t
 - Size bins use bytes visible at the XDP hook. Physical wire overhead is excluded. The link percentage is unavailable if the driver reports no speed.
 
 `make test` includes synthetic untagged, VLAN, stacked VLAN, short-frame and rate tests. On a disposable Linux test host with loopback XDP support, run `sudo python3 scripts/smoke.py --xdp` after building to verify both probes and UDP delivery.
+
+
+## License
+
+PacketForge’s original code and documentation are licensed under the [GNU General Public License, version 2](LICENSE) or, at your option, any later version (SPDX `GPL-2.0-or-later`). Third-party components retain their respective licenses.
