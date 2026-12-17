@@ -26,7 +26,7 @@ def trace(attach, enabled=True):
             text = (read("/sys/kernel/tracing/events/skb/kfree_skb/format")
                     or read("/sys/kernel/debug/tracing/events/skb/kfree_skb/format"))
             if not text:
-                raise OSError("skb:kfree_skb format unavailable in tracefs")
+                raise OSError("skb:kfree_skb unavailable. Check tracefs access or use --stats-only")
             offset, names = layout(text)
             sample = stack.enter_context(attach(None, reason_offset=offset))
         except OSError as exc:
@@ -90,7 +90,9 @@ def report(before, after, nic, dpdk=False):
               and (dpdk or (k.count("/") == 1 and not k.startswith("lo/")))}
     queues = {k:v for k,v in nic.items() if re.fullmatch(
         r"[^/]+/(?:driver|xstats)/rx[_-]?(?:queue[_-]?|q)?\d+[_-](?:drops?|dropped|discards?)", k, re.I)}
-    return dict(nic_missed=missed or None, rx_queue_drops=queues or None,
+    driver = {k:v for k,v in nic.items() if re.fullmatch(
+        r"[^/]+/(?:driver|xstats)/(?:rx|tx)_(?:dropped|drops|discards|no_buffer_count)",k,re.I)}
+    return dict(driver_drops=driver or None,nic_missed=missed or None, rx_queue_drops=queues or None,
                 host_backlog=backlog, host_netfilter=reasons.get("NETFILTER_DROP"),
                 host_socket_rcvbuff=reasons.get("SOCKET_RCVBUFF"), host_unknown=unknown,
                 host_reasons={k:v for k,v in reasons.items() if v} if a and b else None,
@@ -99,7 +101,7 @@ def report(before, after, nic, dpdk=False):
 
 def render(data):
     rows = ["", "PACKET DROP ANALYSIS   /   scopes overlap"]
-    for label,key in (("NIC missed packets","nic_missed"), ("RX queue drops","rx_queue_drops"),
+    for label,key in (("NIC missed packets","nic_missed"), ("Driver drops","driver_drops"), ("RX queue drops","rx_queue_drops"),
                       ("Kernel backlog","host_backlog"), ("Firewall (Netfilter)","host_netfilter"),
                       ("Socket receive buffer","host_socket_rcvbuff"), ("Unknown reason","host_unknown")):
         value = data[key]

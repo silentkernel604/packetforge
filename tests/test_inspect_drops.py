@@ -97,3 +97,22 @@ class DoctorTests(unittest.TestCase):
                 report,code = pf_doctor.diagnose("monitor")
                 self.assertEqual(code,0)
                 self.assertEqual(report["status"],"REVIEW")
+
+class TraceLifecycle(unittest.TestCase):
+    def test_permission_and_cleanup(self):
+        from contextlib import contextmanager
+        events=[]
+        @contextmanager
+        def stub(*args,**kwargs):
+            try:
+                yield lambda: [0]*drops.BINS
+            finally:
+                events.append("closed")
+        with patch.object(drops,"read",return_value=DropTests.fmt):
+            with drops.trace(stub) as sample:
+                self.assertIn("counts",sample())
+            self.assertEqual(events,["closed"])
+            with drops.trace(unittest.mock.Mock(side_effect=PermissionError("denied"))) as sample:
+                self.assertIn("denied",sample()["unavailable"])
+            for offset in [20,24,28,36]:
+                self.assertEqual(drops.layout(DropTests.fmt.replace("36;",f"{offset};"))[0],offset)

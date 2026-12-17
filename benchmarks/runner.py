@@ -24,7 +24,7 @@ from modes import configure, rate, search
 from forwarding import forward, verify
 from timeline import monitor
 from metrics import metrics, snapshot, telemetry
-from pf_inventory import inventory
+from pf_inventory import inventory, fingerprint
 from packetforge import attach
 import pf_drops
 from traffic import MATRIX, TCP, flow_count, iperf, trex
@@ -47,13 +47,15 @@ def measure(args, probes, start):
     perf = None
     cycles = None
     with monitor(args, before, probes) as timeline:
-        if shutil.which("perf"):
+        if args.monitoring!="minimal" and shutil.which("perf"):
             perf = subprocess.Popen(["perf", "stat", "-a", "-x,", "-e", "cycles"],
                                     stderr=subprocess.PIPE, text=True,
                                     env=dict(os.environ, LC_ALL="C"))
         try:
+            timeline.summary["traffic_start_s"] = time.monotonic()-before["time"]
             traffic = start()
         finally:
+            timeline.summary["traffic_stop_s"] = time.monotonic()-before["time"]
             if perf:
                 perf.send_signal(signal.SIGINT)
                 for line in perf.communicate()[1].splitlines():
@@ -84,6 +86,8 @@ def preflight(args, sample, tcp):
 
 def run(args, names):
     probes = {}
+    args.monitoring = getattr(args,"monitoring","detailed")
+    args.sample_interval = getattr(args,"sample_interval",1.0)
     with execution(args,names) as run_state, ExitStack() as stack:
         if args.arch != "dpdk":
             for dev in args.interfaces:
@@ -95,10 +99,10 @@ def run(args, names):
                     status = json.loads(subprocess.check_output(["ip","-j","-d","link","show","dev",dev]))[0]
                     if args.arch == "linux" and status.get("xdp"):
                         raise ValueError(f"unexpected XDP attachment on {dev}")
-            if not args.no_bpf:
+            if not args.no_bpf and args.monitoring=="detailed":
                 for dev in args.interfaces:
                     probes[dev] = stack.enter_context(attach(dev))
-        trace_enabled = args.arch != "dpdk" and not args.no_bpf
+        trace_enabled = args.arch != "dpdk" and not args.no_bpf and args.monitoring=="detailed"
         args.drop_sample = stack.enter_context(pf_drops.trace(attach, trace_enabled))
         snapshot(args, probes)
         hardware = inventory()
@@ -107,6 +111,11 @@ def run(args, names):
             ports, rss = {}, {}
             telemetry(args.socket, rss, devices=ports)
             hardware["dpdk"] = dict(ports=ports, rss=rss)
+        hardware["monitoring"] = dict(enabled=["cpu","ram","nic"] + ([] if args.monitoring=="minimal" else ["irq","queues","frequency"]) + (["driver","drops","temperature"] if args.monitoring=="detailed" else []),
+            profile=args.monitoring,interval_s=args.sample_interval,
+            socket_probes=list(probes),xdp_forwarding=args.arch=="xdp",
+            drop_trace="counts" in args.drop_sample())
+        hardware["fingerprint"] = fingerprint(hardware)
         inventory_file = "metadata/inventory.json"
         publish(args.output/inventory_file,hardware)
         for name in names:
@@ -145,7 +154,8 @@ def run(args, names):
                         report.update(status="configuration_changed", eligible=False)
                     result["queue_validation"] = report
                     print("RX distribution:", report["status"], report.get("shares_pct"))
-                record = dict(schema_version=VERSION, inventory_file=inventory_file,
+                record = dict(fingerprint=hardware["fingerprint"],monitoring=args.monitoring,
+                              schema_version=VERSION, inventory_file=inventory_file,
                               arch=args.arch, profile=name, trial=trial, seconds=args.seconds,
                               engine="iperf3" if tcp else "trex", pps=None if tcp else run_args.pps,
                               mode=mode, percent=percent, precheck=check,
@@ -175,6 +185,7 @@ def run(args, names):
 
 def compare(paths):
     groups = {}
+    fingerprints = set()
     for path in paths:
         files = sorted(path.glob("*.json"))
         if not files:
@@ -196,6 +207,7 @@ def compare(paths):
                 continue
             if row.get("loopback") or "lo" in (row.get("interfaces") or []):
                 raise ValueError("loopback smoke tests cannot be compared as forwarding results")
+            fingerprints.add(row.get("fingerprint"))
             for section in ("cpu_pct", "queues", "interrupts", "nic"):
                 for label, number in (row.get(section) or {}).items():
                     row[f"{section}/{label}"] = number
@@ -204,6 +216,8 @@ def compare(paths):
                     row.get("tcp_mbps",10 if row["engine"]=="iperf3" else None))
             key += (report.get("rxq"), report.get("workers") or report.get("rxq"))
             groups.setdefault(key, {}).setdefault(row["arch"], []).append(row)
+    if len(fingerprints)>1:
+        print("WARNING: different hardware configuration fingerprints",file=sys.stderr)
     output = csv.writer(sys.stdout)
     output.writerow(["engine","profile","seconds","pps","mode","flows","tcp_mbps","rxq","pollers_or_rxq","metric",*ARCH])
     for key, arches in groups.items():
@@ -234,6 +248,8 @@ def main():
     r.add_argument("--iperf", type=lab_address)
     r.add_argument("--client", type=lab_address, help="SSH address of isolated iperf3 client")
     r.add_argument("--forward", action="store_true", help="attach the two-port XDP forwarder")
+    r.add_argument("--monitoring",choices=["minimal","standard","detailed"],default="detailed")
+    r.add_argument("--sample-interval",type=float,default=1.0)
     r.add_argument("--no-bpf", action="store_true")
     r.add_argument("--seconds", type=int, default=10)
     r.add_argument("--repeat", type=int, default=3)
@@ -257,6 +273,8 @@ def main():
         return
     if args.command=="compare":
         return compare(args.paths)
+    if not 0.25 <= args.sample_interval <= 10:
+        parser.error("sample interval must be 0.25 to 10 seconds")
     if args.mode != "functional" and args.pps is not None:
         parser.error("--pps is functional only")
     if args.pps is None:

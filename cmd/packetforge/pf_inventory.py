@@ -6,6 +6,7 @@ import platform
 import re
 import subprocess
 from pathlib import Path
+from pf_version import VERSION, commit
 
 
 def read(path):
@@ -48,12 +49,14 @@ def cpu_info():
         khz = integer(path/"cpufreq/scaling_cur_freq")
         mhz = entry.get("cpu MHz", "")
         frequency = float(mhz) if re.fullmatch(r"\d+(\.\d+)?", mhz) else None
-        threads[index] = dict(thread_siblings=siblings,
+        threads[index] = dict(thread_siblings=siblings, socket=integer(path/"topology/physical_package_id"),
                               frequency_mhz=khz/1000 if khz else frequency,
                               governor=read(path/"cpufreq/scaling_governor"))
     model = info[0].get("model name") or info[0].get("Processor") or info[0].get("Hardware")
     return dict(model=model, architecture=platform.machine(), threads=len(threads) or os.cpu_count(),
                 cores=len(cores) if threads and all(t["thread_siblings"] for t in threads.values()) else None,
+                affinity=sorted(os.sched_getaffinity(0)) if hasattr(os,"sched_getaffinity") else None,
+                sockets=len({t["socket"] for t in threads.values() if t["socket"] is not None}) or None,
                 logical_cpus=threads)
 
 
@@ -94,7 +97,7 @@ def nic_info(path, interrupts):
                 bus=info.get("bus-info") or (pci.name if (pci/"config").exists() else None),
                 driver=driver, driver_version=info.get("version") or read(device/"driver/module/version"),
                 firmware=info.get("firmware-version"), numa_node=integer(pci/"numa_node"),
-                carrier=integer(path/"carrier"), speed_mbps=speed, duplex=read(path/"duplex"),
+                mtu=integer(path/"mtu"), carrier=integer(path/"carrier"), speed_mbps=speed, duplex=read(path/"duplex"),
                 rx_queues=len(list((path/"queues").glob("rx-*"))),
                 tx_queues=len(list((path/"queues").glob("tx-*"))),
                 rss=dict(indirection=rss, **{kind:command("ethtool", "-n", name, "rx-flow-hash", kind)
@@ -146,9 +149,35 @@ def inventory():
                      if key in brand), None)
     mem = re.search(r"^MemTotal:\s+(\d+) kB", read("/proc/meminfo") or "", re.M)
     interrupts = read("/proc/interrupts") or ""
-    return dict(inventory_version=1, captured_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    available = re.search(r"^MemAvailable:\s+(\d+) kB", read("/proc/meminfo") or "", re.M)
+    iperf = command("iperf3","--version")
+    from importlib.metadata import version, PackageNotFoundError
+    try:
+        trex = version("trex-stl-lib")
+    except PackageNotFoundError:
+        trex = None
+    result = dict(inventory_version=1, software=dict(packetforge=VERSION, git_commit=commit(),
+                  iperf3=iperf.splitlines()[0] if iperf else None, trex=trex,
+                  dpdk=command("pkg-config","--modversion","libdpdk")),
+                numa_nodes=len(nodes) or None, available_bytes=int(available[1])*1024 if available else None, captured_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 kernel=platform.release(), cpu=cpu_info(), ram_bytes=int(mem[1])*1024 if mem else None,
                 numa=nodes or None, virtualization=dict(vm=command("systemd-detect-virt","--vm"),
                 container=command("systemd-detect-virt","--container"), hypervisor=read("/sys/hypervisor/type")),
                 platform=dmi, cloud=cloud_info(provider, dmi), pci_network=pci_network_devices(interrupts),
                 interfaces={p.name: nic_info(p, interrupts) for p in sorted(Path("/sys/class/net").glob("*"))})
+    result["fingerprint"] = fingerprint(result)
+    return result
+
+
+def fingerprint(data):
+    """Hash the static environment only. Exclude run settings and live observations."""
+    import hashlib
+    keys = ("kernel","cpu","ram_bytes","numa","virtualization","platform","cloud",
+            "interfaces","pci_network","dpdk")
+    selected = {k:data.get(k) for k in keys}
+    def stable(value):
+        if isinstance(value,dict):
+            return {k:stable(v) for k,v in value.items() if k not in
+                    ("frequency_mhz","available_bytes","captured_at","carrier","effective")}
+        return value
+    return hashlib.sha256(json.dumps(stable(selected),sort_keys=True).encode()).hexdigest()
