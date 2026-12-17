@@ -9,6 +9,8 @@
 struct counts {
     _Atomic uint64_t rx, rx_bytes, tx, tx_bytes, drops, sizes[BINS];
 };
+struct queue_count { _Atomic uint64_t packets; } __rte_cache_aligned;
+extern struct queue_count polled[2][64];
 struct worker {
     unsigned core, queue;
     struct counts direction[2];

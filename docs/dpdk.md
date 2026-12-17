@@ -21,7 +21,7 @@ Port A RX → poll mode driver → worker → TX burst → Port B
 Port A TX ← TX burst ← worker ← poll mode driver ← Port B RX
 ```
 
-[Startup](../dpdk/main.c) requires exactly two available DPDK ports. The main logical core handles reporting. Each [worker](../dpdk/forwarder.c) owns one TX queue on each port and polls RX queues numbered by its worker index, stepping by the TX queue count. For four RX and two TX queues, worker zero polls queues 0 and 2 while worker one polls 1 and 3. IP receive-side scaling is requested when supported. Actual traffic distribution depends on the driver and traffic mix.
+[Startup](../dpdk/main.c) requires exactly two available DPDK ports. The main logical core handles reporting. Each [worker](../dpdk/forwarder.c) owns one TX queue on each port and polls RX queues numbered by its worker index, stepping by the TX queue count. For four RX and two TX queues, worker zero polls queues 0 and 2 while worker one polls 1 and 3. For multi-queue ports the forwarder requests the supported subset of IP and UDP RSS types. See the [queue validation rules](../benchmarks/README.md#receive-queue-validation). Actual traffic distribution depends on the driver and traffic mix.
 
 The application passes frames unchanged, preserving MAC addresses. It uses standard mbufs and assumes standard MTU traffic. It does no routing, MAC learning, loop prevention or retransmission. Use two isolated lab segments without a return path. Keep management interfaces separate.
 
@@ -54,3 +54,9 @@ Hardware queue limits also apply. Each worker busy-polls its assigned queues. A 
 - NIC rows use DPDK ethdev statistics for packets, bytes, missed packets, errors and failed RX buffer allocations. These are driver totals and may include earlier activity. Unsupported fields may report zero. Virtual ports supply software counters.
 
 See the [DPDK programmer’s guide](https://doc.dpdk.org/guides/prog_guide/) for memory pools, packet buffers and poll mode drivers.
+
+## Effective RSS configuration
+
+At startup each port logs the supported and requested RSS masks and the result of the driver query after port start. PacketForge supplies a key buffer sized for the driver and never publishes its contents. A failed query reports unknown rather than assuming the requested mask took effect.
+
+The DPDK telemetry command `/packetforge/rss,0` reads port 0 metadata and polled packet totals. Substitute the other port ID as needed. The masks are a startup snapshot. The IPv4 and non-fragmented UDP/IPv4 flags describe the reported hash types. Input selection and queue placement also depend on the NIC and indirection table. PCAP tests exercise the telemetry path using explicit per-queue inputs and do not emulate a hardware hash.

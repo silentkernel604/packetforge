@@ -15,7 +15,7 @@ def read(path):
         return ""
 
 
-def telemetry(path):
+def telemetry(path, rss=None):
     # DPDK telemetry v2 uses a greeting and one JSON reply per datagram.
     with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as s:
         s.settimeout(2)
@@ -31,7 +31,14 @@ def telemetry(path):
         if len(ports) != 2:
             raise ValueError("expected two DPDK ports")
         counters = {}
+        has_rss = rss is not None and "/packetforge/rss" in query("/")
         for port in ports:
+            if has_rss:
+                info = query(f"/packetforge/rss,{port}") or {}
+                for k in list(info):
+                    if k.startswith("rx_q"):
+                        counters[f"{port}/polled/{k}"] = info.pop(k)
+                rss[str(port)] = info
             for op in ("stats", "xstats"):
                 values = query(f"/ethdev/{op},{port}")
                 if not values and op == "stats":
@@ -45,13 +52,17 @@ def telemetry(path):
         return counters
 
 
-def linux(interfaces):
+def linux(interfaces, rss):
     counters = {}
     for dev in interfaces:
         base = Path("/sys/class/net") / dev / "statistics"
         for key in ("rx_packets", "tx_packets", "rx_bytes", "tx_bytes", "rx_dropped", "tx_dropped"):
             counters[f"{dev}/{key}"] = int((base / key).read_text())
+        rss[dev] = {"rxq":len(list((base.parent/"queues").glob("rx-*")))}
         if shutil.which("ethtool"):
+            fields = subprocess.run(["ethtool","-n",dev,"rx-flow-hash","udp4"],
+                                    capture_output=True, text=True, timeout=5)
+            rss[dev]["udp4_fields"] = fields.stdout.strip() if fields.returncode == 0 else None
             result = subprocess.run(["ethtool", "-S", dev], capture_output=True, text=True, timeout=5)
             for key, n in re.findall(r"^\s*([^:\n]+):\s*(\d+)$", result.stdout, re.M):
                 counters[f"{dev}/driver/{key}"] = int(n)
@@ -59,7 +70,8 @@ def linux(interfaces):
 
 
 def snapshot(args, probes):
-    nic = telemetry(args.socket) if args.arch == "dpdk" else linux(args.interfaces)
+    rss = {}
+    nic = telemetry(args.socket, rss) if args.arch == "dpdk" else linux(args.interfaces, rss)
     cpu = {}
     for line in read("/proc/stat").splitlines():
         if re.match(r"cpu\d+ ", line):
@@ -83,7 +95,7 @@ def snapshot(args, probes):
             limit = read(p/"max_energy_range_uj").strip()
             if energy.isdigit() and limit.isdigit():
                 power[p.name] = (int(energy), int(limit))
-    return dict(cpu=cpu, ram=100*(1-int(mem["MemAvailable"])/int(mem["MemTotal"])),
+    return dict(cpu=cpu, rss=rss, ram=100*(1-int(mem["MemAvailable"])/int(mem["MemTotal"])),
                 irq=irq, power=power, nic=nic, time=time.monotonic(),
                 ebpf={name: fn() for name, fn in probes.items()})
 
@@ -113,7 +125,7 @@ def metrics(a, b, traffic, cycles):
         ebpf[dev] = dict(zip(("tcp","udp","icmp","other"),
                              [sum(diff[i::10]) for i in range(4)]))
     packets = traffic.get("received")
-    return dict(window_s=duration, cpu_pct=cpu, ram_pct_end=b["ram"],
+    return dict(rss=b.get("rss", {}), rss_stable=a.get("rss")==b.get("rss"), window_s=duration, cpu_pct=cpu, ram_pct_end=b["ram"],
                 interrupts=difference(a["irq"], b["irq"]) or None,
                 nic=nic, queues=queues or None, ebpf=ebpf or None,
                 cycles_per_packet=cycles/packets if cycles and packets else None,

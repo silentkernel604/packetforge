@@ -73,7 +73,7 @@ def trex(args, name):
             for gid, (p, size, flow, rate) in enumerate(streams(name, args.pps, getattr(args, "flows", 8)), 1):
                 mac = client.get_port_attr(1-p)["src_mac"]
                 frame = (stl.Ether(dst=mac) /
-                         stl.IP(src=f"198.18.{p}.1", dst=f"198.18.{1-p}.1") /
+                         stl.IP(src=f"198.18.{p}.{flow+1}", dst=f"198.18.{1-p}.1") /
                          stl.UDP(sport=12000+flow, dport=9000, chksum=0))
                 frame = frame / (b"x"*(size-4-len(frame)))
                 stream = stl.STLStream(packet=stl.STLPktBuilder(pkt=frame),

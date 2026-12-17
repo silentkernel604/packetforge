@@ -46,7 +46,7 @@
           "expr": "packetforge_gbps{job=\"packetforge\"}",
           "instant": true,
           "range": false,
-          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
+          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
@@ -93,7 +93,7 @@
           "expr": "packetforge_mpps{job=\"packetforge\"}",
           "instant": true,
           "range": false,
-          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
+          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
@@ -140,7 +140,7 @@
           "expr": "avg without(core) (packetforge_cpu_percent{job=\"packetforge\"})",
           "instant": true,
           "range": false,
-          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
+          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
@@ -187,7 +187,7 @@
           "expr": "packetforge_loss_percent{job=\"packetforge\"}",
           "instant": true,
           "range": false,
-          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
+          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
@@ -234,7 +234,7 @@
           "expr": "packetforge_mpps{job=\"packetforge\"}",
           "instant": true,
           "range": false,
-          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
+          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
@@ -281,7 +281,7 @@
           "expr": "packetforge_cpu_percent{job=\"packetforge\"}",
           "instant": true,
           "range": false,
-          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps \u00b7 {{core}}",
+          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps \u00b7 {{core}}",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
@@ -328,7 +328,7 @@
           "expr": "packetforge_frames{job=\"packetforge\"}",
           "instant": true,
           "range": false,
-          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps \u00b7 {{size}} B",
+          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps \u00b7 {{size}} B",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
@@ -375,7 +375,7 @@
           "expr": "packetforge_trial_timestamp_seconds{job=\"packetforge\"} * 1000",
           "instant": true,
           "range": false,
-          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
+          "legendFormat": "{{arch}} {{mode}} {{flows}} flows {{rxq}} queues {{workers}} pollers {{tcp_mbps}} Mbps/stream \u00b7 {{profile}} \u00b7 {{seconds}}s \u00b7 {{pps}} pps",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"

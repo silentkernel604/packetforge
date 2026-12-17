@@ -22,6 +22,11 @@ import (
 var assets embed.FS
 
 type Trial struct {
+	Queue struct {
+		Eligible bool `json:"eligible"`
+		RXQ      int  `json:"rxq"`
+		Workers  int  `json:"workers"`
+	} `json:"queue_validation"`
 	Mode       string                     `json:"mode"`
 	Flows      int                        `json:"flows"`
 	TCP        int                        `json:"tcp_mbps"`
@@ -57,7 +62,7 @@ func (s *server) trials() []Trial {
 		var t Trial
 		b, e := os.ReadFile(path)
 		if e == nil && json.Unmarshal(b, &t) == nil && t.Time > 0 && t.Gbps != nil && (t.Arch == "linux" || t.Arch == "dpdk" || (t.Arch == "xdp" && t.Validation["preflight"] != nil && t.Validation["trial"] != nil)) {
-			if t.Load != nil && !*t.Load {
+			if (t.Load != nil && !*t.Load) || (t.Profile == "multiple" && !t.Queue.Eligible) {
 				return nil
 			}
 			if t.Mode == "" {
@@ -141,6 +146,7 @@ func (s *server) metrics(w http.ResponseWriter, r *http.Request) {
 	for _, t := range s.trials() {
 		labels := fmt.Sprintf("arch=%q,profile=%q,engine=%q,seconds=\"%d\",pps=\"%d\"", t.Arch, t.Profile, t.Engine, t.Seconds, t.PPS)
 		labels += fmt.Sprintf(",mode=%q,flows=\"%d\",tcp_mbps=\"%d\"", t.Mode, t.Flows, t.TCP)
+		labels += fmt.Sprintf(",rxq=\"%d\",workers=\"%d\"", t.Queue.RXQ, t.Queue.Workers)
 		latest[labels] = t
 	}
 	for labels, t := range latest {

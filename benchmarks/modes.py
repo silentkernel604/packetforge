@@ -76,6 +76,10 @@ def search(name, ceiling, repeat, trial):
     while low < high:
         pct = (low+high+1)//2
         rows = [trial(pct, i+1) for i in range(repeat)]
+        if name == "multiple" and not all(r.get("queue_validation", {}).get("eligible") for r in rows):
+            status = "inconclusive_queues"
+            steps.append([pct, status])
+            break
         if not all(r["load_met"] for r in rows):
             status = "inconclusive_load"
             steps.append([pct, status])

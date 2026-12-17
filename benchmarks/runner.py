@@ -14,6 +14,7 @@ import time
 from contextlib import ExitStack, nullcontext
 from pathlib import Path
 
+from rss import distribution
 from modes import configure, rate, search
 from forwarding import forward, verify
 from metrics import metrics, snapshot
@@ -114,6 +115,12 @@ def run(args, names):
                         proof = verify(before, sample(), result["delivered"],
                                        tcp or name == "bidirectional")
                         result["xdp_validation"] = dict(preflight=check, trial=proof)
+                if name == "multiple":
+                    report = distribution(result["rss"], result["nic"], result["sent"])
+                    if not result["rss_stable"]:
+                        report.update(status="configuration_changed", eligible=False)
+                    result["queue_validation"] = report
+                    print("RX distribution:", report["status"], report.get("shares_pct"))
                 record = dict(arch=args.arch, profile=name, trial=trial, seconds=args.seconds,
                               engine="iperf3" if tcp else "trex", pps=None if tcp else run_args.pps,
                               mode=mode, percent=percent, precheck=check,
@@ -149,6 +156,10 @@ def compare(paths):
             if file.name == "capacity.json":
                 continue
             row = json.loads(file.read_text())
+            report = row.get("queue_validation", {})
+            if row.get("profile") == "multiple" and not report.get("eligible"):
+                print(f"excluding {file}: {report.get('status', 'missing queue evidence')}", file=sys.stderr)
+                continue
             if row.get("load_met") is False:
                 print(f"excluding off-target sample {file}", file=sys.stderr)
                 continue
@@ -162,9 +173,10 @@ def compare(paths):
             key = tuple(row[k] for k in ("engine","profile","seconds","pps"))
             key += (row.get("mode","functional"),row.get("flows",8 if row["profile"]=="multiple" else 1),
                     row.get("tcp_mbps",10 if row["engine"]=="iperf3" else None))
+            key += (report.get("rxq"), report.get("workers") or report.get("rxq"))
             groups.setdefault(key, {}).setdefault(row["arch"], []).append(row)
     output = csv.writer(sys.stdout)
-    output.writerow(["engine","profile","seconds","pps","mode","flows","tcp_mbps","metric",*ARCH])
+    output.writerow(["engine","profile","seconds","pps","mode","flows","tcp_mbps","rxq","pollers_or_rxq","metric",*ARCH])
     for key, arches in groups.items():
         detailed = sorted({k for rows in arches.values() for row in rows for k in row if "/" in k})
         for field in ("samples", *FIELDS, *detailed):

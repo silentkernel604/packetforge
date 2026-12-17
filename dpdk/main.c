@@ -1,4 +1,6 @@
 #include <signal.h>
+#include <inttypes.h>
+#include <rte_telemetry.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,6 +44,40 @@ static bool options(int argc, char **argv)
     return txq <= rxq && burst % 8 == 0;
 }
 
+struct queue_count polled[2][64];
+static struct rss_info {
+    uint64_t supported, requested, effective;
+    int readback;
+} rss[RTE_MAX_ETHPORTS];
+
+static int rss_stats(const char *cmd, const char *params, struct rte_tel_data *data)
+{
+    (void)cmd;
+    if (!params || !*params) return -EINVAL;
+    char *end;
+    unsigned long port = strtoul(params, &end, 10);
+    if (*end || (port != ports[0] && port != ports[1])) return -EINVAL;
+    unsigned dir = port == ports[1];
+    const struct rss_info *r = &rss[port];
+    rte_tel_data_start_dict(data);
+    rte_tel_data_add_dict_int(data, "rxq", rxq);
+    rte_tel_data_add_dict_int(data, "workers", txq);
+    rte_tel_data_add_dict_uint(data, "supported", r->supported);
+    rte_tel_data_add_dict_uint(data, "requested", r->requested);
+    rte_tel_data_add_dict_int(data, "readback_rc", r->readback);
+    if (!r->readback) {
+        rte_tel_data_add_dict_uint(data, "effective", r->effective);
+        rte_tel_data_add_dict_int(data, "udp4", !!(r->effective & RTE_ETH_RSS_NONFRAG_IPV4_UDP));
+        rte_tel_data_add_dict_int(data, "ipv4", !!(r->effective & RTE_ETH_RSS_IPV4));
+    }
+    for (unsigned q = 0; q < rxq; q++) {
+        char key[32];
+        snprintf(key, sizeof(key), "rx_q%u_packets", q);
+        rte_tel_data_add_dict_uint(data, key, atomic_load(&polled[dir][q].packets));
+    }
+    return 0;
+}
+
 static int configure(uint16_t port, struct rte_mempool *pool)
 {
     struct rte_eth_dev_info info;
@@ -50,9 +86,13 @@ static int configure(uint16_t port, struct rte_mempool *pool)
     if (rc) return rc;
     if (rxq > info.max_rx_queues || txq > info.max_tx_queues)
         return -EINVAL;
-    if (rxq > 1 && info.flow_type_rss_offloads & RTE_ETH_RSS_IP) {
+    struct rss_info *r = &rss[port];
+    r->supported = info.flow_type_rss_offloads;
+    if (rxq > 1)
+        r->requested = r->supported & (RTE_ETH_RSS_IP | RTE_ETH_RSS_UDP);
+    if (r->requested) {
         config.rxmode.mq_mode = RTE_ETH_MQ_RX_RSS;
-        config.rx_adv_conf.rss_conf.rss_hf = info.flow_type_rss_offloads & RTE_ETH_RSS_IP;
+        config.rx_adv_conf.rss_conf.rss_hf = r->requested;
     }
     rc = rte_eth_dev_configure(port, rxq, txq, &config);
     if (rc) return rc;
@@ -69,7 +109,24 @@ static int configure(uint16_t port, struct rte_mempool *pool)
         rc = rte_eth_tx_queue_setup(port, i, nt, socket, NULL);
         if (rc) return rc;
     }
-    return rte_eth_dev_start(port);
+    rc = rte_eth_dev_start(port);
+    if (rc) return rc;
+    uint8_t key[UINT8_MAX];
+    struct rte_eth_rss_conf actual = {
+        .rss_key = key, .rss_key_len = info.hash_key_size
+    };
+    r->readback = rte_eth_dev_rss_hash_conf_get(port, &actual);
+    printf("port=%u rxq=%u workers=%u RSS supported=%#"PRIx64" requested=%#"PRIx64,
+           port, rxq, txq, r->supported, r->requested);
+    if (r->readback) {
+        printf(" effective=unknown rc=%d\n", r->readback);
+    } else {
+        r->effective = actual.rss_hf;
+        printf(" effective=%#"PRIx64" udp4=%d ipv4=%d\n", r->effective,
+               !!(r->effective & RTE_ETH_RSS_NONFRAG_IPV4_UDP),
+               !!(r->effective & RTE_ETH_RSS_IPV4));
+    }
+    return 0;
 }
 
 int main(int argc, char **argv)
@@ -109,6 +166,9 @@ int main(int argc, char **argv)
             goto out;
         }
     }
+    if (rte_telemetry_register_cmd("/packetforge/rss", rss_stats,
+                                   "RSS and polled RX counters. Parameter: port ID") < 0)
+        fprintf(stderr, "RSS telemetry unavailable\n");
     unsigned core;
     RTE_LCORE_FOREACH_WORKER(core) {
         struct worker *w = &workers[launched];

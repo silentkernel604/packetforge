@@ -1,5 +1,7 @@
 """Exercise the real PCAP poll mode driver without PCI devices or huge pages."""
 import os
+import sys
+import time
 import signal
 import struct
 import subprocess
@@ -7,6 +9,9 @@ import tempfile
 from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1] / "dpdk/packetforge-dpdk"
+sys.path.insert(0, str(APP.parents[1]/"benchmarks"))
+from metrics import telemetry
+
 SIZES = (64, 65, 128, 129, 256, 257, 512, 513, 1514, 1515)
 
 
@@ -31,7 +36,7 @@ def exercise(queues):
     cpus = sorted(os.sched_getaffinity(0))[:queues+1]
     assert len(cpus) == queues+1, "Need one CPU for control plus one per worker"
     cmd = [str(APP), "-l", ",".join(map(str, cpus)), "--no-pci", "--no-huge",
-           "--no-shconf", "--no-telemetry", "-m", "128"]
+           "--no-shconf", f"--file-prefix=pf{os.getpid()}", "-m", "128"]
     with tempfile.TemporaryDirectory() as td:
         expected = {}
         for port in range(2):
@@ -44,10 +49,26 @@ def exercise(queues):
                 args.extend([f"rx_pcap=in{port}{q}", f"tx_pcap=out{port}{q}"])
             cmd.append("--vdev=" + ",".join(args))
         cmd.extend(["--", "--rxq", str(queues), "--txq", str(queues), "--burst", "8"])
-        with subprocess.Popen(cmd, cwd=td, stdout=subprocess.PIPE, text=True) as proc:
+        with subprocess.Popen(cmd, cwd=td, env=dict(os.environ, XDG_RUNTIME_DIR=td), stdout=subprocess.PIPE, text=True) as proc:
             try:
-                output, _ = proc.communicate(timeout=2.5)
-            except subprocess.TimeoutExpired:
+                base = Path("/var/run") if os.geteuid()==0 else Path(td)
+                path = base/"dpdk"/f"pf{os.getpid()}"/"dpdk_telemetry.v2"
+                deadline = time.monotonic()+5
+                while proc.poll() is None and time.monotonic()<deadline:
+                    time.sleep(0.1)
+                    if not path.exists():
+                        continue
+                    rss = {}
+                    values = telemetry(str(path), rss)
+                    if all(values.get(f"{p}/polled/rx_q{q}_packets") == len(SIZES)
+                           for p in range(2) for q in range(queues)):
+                        break
+                else:
+                    raise RuntimeError("missing DPDK RX telemetry")
+                for port in ("0", "1"):
+                    assert rss[port]["rxq"] == rss[port]["workers"] == queues
+                    assert "readback_rc" in rss[port]
+            finally:
                 proc.send_signal(signal.SIGTERM)
                 try:
                     output, _ = proc.communicate(timeout=5)

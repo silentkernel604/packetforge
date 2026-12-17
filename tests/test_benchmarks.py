@@ -226,3 +226,36 @@ class ModeTests(unittest.TestCase):
                 with trex(args,"bidirectional") as start:
                     self.assertEqual(start()["load_met"],expected)
             api.STLFlowLatencyStats.assert_not_called()
+
+class QueueTests(unittest.TestCase):
+    def evaluate(self, counts, workers=4):
+        from rss import distribution
+        config={"0":{"rxq":len(counts), "workers":workers}}
+        counters={f"0/polled/rx_q{i}_packets":n for i,n in enumerate(counts)}
+        counters["0/stats/q_ipackets_0"]=100
+        counters["0/xstats/rx_q0_packets"]=100
+        return distribution(config,counters,100)
+
+    def test_queue_evidence(self):
+        self.assertEqual(self.evaluate([25]*4)["shares_pct"],[25]*4)
+        self.assertTrue(self.evaluate([25]*4)["eligible"])
+        self.assertEqual(self.evaluate([100,0,0,0])["status"],"idle_queue")
+        self.assertEqual(self.evaluate([97,1,1,1])["status"],"skewed")
+        self.assertEqual(self.evaluate([25]*4,1)["status"],"single_worker")
+        self.assertEqual(self.evaluate([25]*4,2)["worker_packets"],[50,50])
+        self.assertEqual(self.evaluate([1]*4)["status"],"traffic_mismatch")
+        self.assertEqual(self.evaluate([100],1)["status"],"single_queue")
+
+    def test_linux_counts_and_missing_data(self):
+        from rss import distribution
+        config={"eth0":{"rxq":2}}
+        stats={"eth0/driver/rx_queue_0_packets":50,"eth0/driver/rx_queue_1_bytes":50}
+        self.assertFalse(distribution(config,stats,100)["eligible"])
+        stats["eth0/driver/rx_queue_1_packets"]=50
+        self.assertTrue(distribution(config,stats,100)["eligible"])
+
+    def test_invalid_queues_stop_search(self):
+        from modes import search
+        def run(pct,trial):
+            return {"load_met":True, "queue_validation":self.evaluate([100,0,0,0])}
+        self.assertEqual(search("multiple",50,2,run)["status"],"inconclusive_queues")

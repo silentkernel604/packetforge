@@ -49,9 +49,17 @@ function demo(t) {
   ).flat();
 }
 const key = (r) =>
-  [r.mode, r.flows, r.tcp_mbps, r.engine, r.profile, r.seconds, r.pps].join(
-    "|",
-  );
+  [
+    r.queue_validation?.rxq,
+    r.queue_validation?.workers || r.queue_validation?.rxq,
+    r.mode,
+    r.flows,
+    r.tcp_mbps,
+    r.engine,
+    r.profile,
+    r.seconds,
+    r.pps,
+  ].join("|");
 const cpu = (r) => {
   let a = Object.values(r?.cpu_pct || {});
   return a.length ? a.reduce((v, x) => v + x, 0) / a.length : null;
@@ -181,6 +189,8 @@ function App() {
         "source",
         "mode",
         "flows",
+        "rxq",
+        "workers",
         "tcp_mbps",
         "wire_gbps",
         "architecture",
@@ -197,6 +207,8 @@ function App() {
         r.engine,
         r.mode,
         r.flows,
+        r.queue_validation?.rxq,
+        r.queue_validation?.workers,
         r.tcp_mbps,
         r.wire_gbps,
         r.arch,
@@ -323,7 +335,18 @@ function App() {
                             ? " · " + r.pps + " pps"
                             : " · " + r.tcp_mbps + " Mbps/stream") +
                           (r.profile === "multiple"
-                            ? " · " + r.flows + " flows"
+                            ? " · " +
+                              r.flows +
+                              " flows · " +
+                              r.queue_validation.rxq +
+                              " RX queues" +
+                              (r.queue_validation.workers &&
+                              r.queue_validation.workers !==
+                                r.queue_validation.rxq
+                                ? " · " +
+                                  r.queue_validation.workers +
+                                  " workers"
+                                : "")
                             : "")}
                     </option>
                   ))}

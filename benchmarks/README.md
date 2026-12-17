@@ -17,7 +17,7 @@ Run `python3 benchmarks/runner.py plan` to see the matrix without sending traffi
 | --- | --- | --- |
 | TRex STL | 64, 128, 256, 512, 1024, 1518 | Fixed Ethernet lengths including four FCS bytes |
 | TRex STL | imix | 64, 594 and 1518 bytes at a 7:4:1 packet ratio |
-| TRex STL | single, multiple | One or eight UDP source ports at 512 bytes |
+| TRex STL | single, multiple | One or eight distinct IPv4 source and UDP source port pairs at 512 bytes by default |
 | TRex STL | bidirectional | One 512-byte flow per direction |
 | iperf3 | tcp-single, tcp-multiple, tcp-bidirectional | One, four or simultaneous opposite TCP streams |
 
@@ -76,3 +76,15 @@ Each trial writes JSON. The CSV groups identical mode, engine, profile, duration
 | Gbps per watt | Delivered throughput divided by average CPU package power from readable RAPL package energy counters. Excludes NIC and other system power. Assumes at most one wrap per interval. |
 
 Host measurement windows include control and drain time. Inspect window_s in the raw JSON. Short runs are sensitive to that overhead. Prefer repeated trials on a quiet host.
+
+## Receive queue validation
+
+The TRex `multiple` profile varies the IPv4 source address and UDP source port together. This supplies distinct inputs even when hardware hashes only IP addresses. Eight flows need not occupy four queues evenly. Repeat with more flows when studying scaling.
+
+Each sample records `rss` by port. PacketForge DPDK exports supported, requested and driver-reported effective RSS masks, readback status, queue count and worker count. Unsupported readback leaves the effective field absent. Linux and XDP record sysfs RX queue counts and UDP/IPv4 hash fields when ethtool supports the query.
+
+For `multiple`, inspect `queue_validation` in the raw JSON. It identifies the busiest measured ingress, received counts, percentage shares, active queues and DPDK worker totals. The runner uses per-queue software counts from the forwarder's RX bursts or recognized Linux driver RX packet counters. Hardware totals stay separate to avoid double counting.
+
+The comparison policy requires complete counters, unchanged configuration, at least two queues and every queue active. Each share must fall between half and twice the equal share. For four queues that means 12.5–50% each. The main ingress must account for 90–110% of generated packets and other measured ports together at most 10%. DPDK also requires multiple polling workers. These are screening thresholds. They cannot prove CPU affinity, NIC hash quality or the cause of skew. Substantial packet loss can make the check inconclusive.
+
+Missing evidence, single-queue baselines and failed checks remain in the raw files for diagnosis. The CSV and dashboard omit those multi-flow trials. Capacity search stops with `inconclusive_queues`. Comparisons group by RX queues and separate DPDK configurations with fewer polling workers than queues. Linux queue count is not a measurement of active CPUs. Check interrupts and per-core utilization separately.

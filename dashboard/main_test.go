@@ -57,3 +57,15 @@ func TestUnverifiedXDP(t *testing.T) {
 		t.Fatal("accepted historical XDP result without validation")
 	}
 }
+
+func TestQueueEligibility(t *testing.T) {
+	s := server{root: t.TempDir()}
+	file := filepath.Join(s.root, "multi.json")
+	for _, eligible := range []string{"false", "true"} {
+		data := `{"arch":"dpdk","profile":"multiple","timestamp":1,"gbps":1.5,"queue_validation":{"rxq":4,"workers":4,"eligible":` + eligible + `}}`
+		os.WriteFile(file, []byte(data), 0600)
+		if (len(s.trials()) == 1) != (eligible == "true") {
+			t.Fatal("wrong queue eligibility")
+		}
+	}
+}

@@ -13,6 +13,7 @@ static inline void transfer(struct worker *w, unsigned from, unsigned q)
     uint16_t n = rte_eth_rx_burst(ports[from], q, pkts, burst);
     if (!n) return;
 
+    add(&polled[from][q].packets, n);
     uint64_t bytes = 0, bins[BINS] = {0};
     for (unsigned i = 0; i < n; i++) {
         uint32_t len = rte_pktmbuf_pkt_len(pkts[i]);
