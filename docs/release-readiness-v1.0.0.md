@@ -1,6 +1,18 @@
 # PacketForge v1.0.0 release readiness
 
-**READY FOR BETA · 0.9.0-beta.1**. Fourteen tasks implemented, including twelve verified within the scopes below. Physical acceptance is blocked. No tag, draft or release has been published by this work.
+**READY FOR BETA · 0.9.0-beta.1**. Mandatory three-VM functional and performance acceptance remains open. Physical validation is deferred beyond v1.0. The original verification history follows the revised gate table. No tag, draft or release has been published by this work.
+
+## Revised release gates
+
+| Task | State | Evidence and next check |
+|---|---|---|
+| PF-012A · Mandatory cloud VM validation | IMPLEMENTED · VM evidence pending | 8c6f678, d848799. [Cloud runner](../benchmarks/cloud.py), [schema](../benchmarks/trial-v1.schema.json), inventories and dashboard. [42 shared cases](../tests/fixtures/trials/manifest.json), Python and Go validation, browser CSV and namespace tests passed. Run the [procedure](validation/cloud-validation.md) on approved guests. |
+| PF-012B · Physical validation | DEFERRED | Existing lab controls and [protocol](validation/hardware-lab.md) retained. No physical claims authorized by cloud results. |
+| PF-012C · Mandatory GCP reference | VERIFIED · static scope | 2d2c64f. [Reference lab](validation/gcp-reference-lab.md), [routes](validation/gcp-networking.md) and [templates](../deploy/gcp/README.md). Terraform 1.11.4 fmt -check, init -backend=false and validate passed using google 6.50.0. No deployment. |
+| PF-012D · Mandatory supported matrix | BLOCKED · authorized cloud lab required | 3ada138. [Matrix](validation/cloud-benchmark-matrix.md), [overhead](validation/cloud-monitoring-overhead.md) and [limitations](validation/cloud-limitations.md). Virtual PCAP passed. No three-VM scores or confirmed cloud architecture support. Record evidence for each conditional exclusion. |
+| PF-012E · Mandatory release documentation | IMPLEMENTED | c66aeda and this revision. Release policy, installation, limits, roadmap and changelog updated. [Hosted CI](https://github.com/silentkernel604/packetforge/actions/runs/50121829319) passed including packaging and offline draft checks. Live draft requires separate authorization. External Grafana unverified. |
+
+The [first protected run](https://github.com/silentkernel604/packetforge/actions/runs/49998737428) and [expanded protected run](https://github.com/silentkernel604/packetforge/actions/runs/50121840449) passed on owner-dispatched disposable Linux runners. These checked kernel hooks and cleanup. The second added real iperf3 traffic across temporary network namespaces, using a local client namespace in place of management SSH. This establishes software functionality only. It supplies no cloud benchmark evidence. Local `make test` passed 46 tests and `python3 tests/dashboard_browser.py` verified baseline isolation and CSV metadata.
 
 ## Evidence and scope
 
@@ -45,7 +57,7 @@ e775163. dashboard/app.jsx, style.css, history.go, main.go and tests/dashboard_b
 ### PF-011 · VERIFIED · Installation lifecycle
 ec406c1. Makefile, scripts/install.py and scripts/test-install.sh track installed files. `bash scripts/test-install.sh` and `bash scripts/package.sh` passed including repeat installation, inspect, doctor, statistics-only monitor and uninstall preserving unrelated files. [Installation](installation.md) verified with temporary prefixes on Linux amd64. Optional binaries require separate builds.
 
-### PF-012 · BLOCKED — HARDWARE REQUIRED · Physical forwarding
+### PF-012B · DEFERRED · Original physical forwarding evidence
 def8016. [Hardware lab](validation/hardware-lab.md), docs/validation and scripts/lab-matrix.py document calibration, the physical matrix and offline evidence review. `python3 scripts/lab-matrix.py results` reported 45 missing entries. `make test-dpdk` passed 20 and 40 virtual frames. In the disposable VM, `python3 -B scripts/smoke.py --xdp` saw UDP in both monitors, `python3 -B tests/xdp_pair.py` recorded one redirect and delivery each way and `PF_TEST_KERNEL=1 /fw.test -test.v -test.run TestKernel` passed using a compiled firewall test binary. No calibrated generator or dedicated two-port physical DUT was available. Physical RSS spread, sustained performance, loss, overhead and sanitized evidence remain outstanding.
 
 ### PF-013 · VERIFIED · Defensive review
@@ -59,7 +71,7 @@ def8016. [Hardware lab](validation/hardware-lab.md), docs/validation and scripts
 
 ## Final release checklist
 
-Checks refer to the environments above. Privileged payloads passed in the VM. The complete protected runner job is still outstanding.
+Checks refer to the environments above. Privileged payloads passed in the VM. The protected job also passed on hosted Linux. Physical evidence is outside the mandatory checklist.
 
 
 ### Measurement integrity
@@ -92,9 +104,11 @@ Checks refer to the environments above. Privileged payloads passed in the VM. Th
 - [x] BPF compilation passes.
 - [x] Frontend production build passes.
 - [x] DPDK PCAP tests pass.
-- [ ] Required privileged tests pass.
+- [x] Required privileged tests pass.
 - [x] CI passes.
-- [ ] Physical hardware validation completed.
+- [x] GCP reference documentation and static template validation completed.
+- [ ] Authorized cloud VM functionality and performance verified.
+- [ ] Supported cloud benchmark matrix reviewed with conditional limitations recorded.
 - [x] Security review completed.
 
 ### Release engineering
@@ -109,4 +123,4 @@ Checks refer to the environments above. Privileged payloads passed in the VM. Th
 - [x] Release notes prepared.
 - [x] Known limitations documented.
 
-RC1 requires the protected integration check and review of the tested artifacts. RC2 adds the physical matrix and resolution of regressions. Stable requires all mandatory evidence and explicit owner approval.
+RC1 requires the protected integration check and review of the tested artifacts. RC2 adds the supported cloud matrix and resolution of regressions. Stable requires all mandatory evidence and explicit owner approval.

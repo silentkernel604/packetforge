@@ -5,7 +5,9 @@ PacketForge is a Linux network performance lab for comparing kernel, XDP and DPD
 [![CI](https://github.com/silentkernel604/packetforge/actions/workflows/ci.yml/badge.svg)](https://github.com/silentkernel604/packetforge/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/silentkernel604/packetforge?include_prereleases)](https://github.com/silentkernel604/packetforge/releases)
 
-**Beta preparation.** Physical validation is pending. See [release readiness](docs/release-readiness-v1.0.0.md).
+**Beta preparation.** v1.0 requires [cloud VM validation](docs/validation/cloud-validation.md) and the [supported benchmark matrix](docs/validation/cloud-benchmark-matrix.md). Actual VM results are pending. See [release readiness](docs/release-readiness-v1.0.0.md).
+
+Use the [three-VM GCP reference lab](docs/validation/gcp-reference-lab.md) and [optional Terraform templates](deploy/gcp/README.md) for private direct and routed tests. Cloud results describe Linux guest-visible performance at an explicit target. Configured limits and vNIC link speeds cannot establish physical capacity. Physical 10 GbE qualification is deferred to PF-012B.
 
 [Quick start](#quick-start) · [Benchmark guide](benchmarks/README.md) · [Dashboard](dashboard/README.md) · [Architecture](docs/architecture.md)
 

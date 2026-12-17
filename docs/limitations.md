@@ -1,3 +1,5 @@
 # Known limitations
 
+Mandatory cloud VM validation remains pending. Cloud results describe measured Linux guest performance under an explicit traffic budget. A configured bandwidth ceiling is a constraint, never a capacity measurement. Physical testing is deferred. See [virtualization limits](validation/cloud-limitations.md). External Grafana integration is unverified. Prometheus output and the built-in dashboard have separate tests.
+
 Physical 10 GbE forwarding, generator limits, multi-queue scaling, CPU locality and observer cost remain unverified. Device counters can overlap with kernel drop evidence. Aggregate XDP counters cannot identify every packet. Virtual PCAP and loopback do not establish physical capacity. Collection intervals may hide transient events. Software, hardware and privilege differences can leave optional fields unavailable. Run the dashboard on a trusted single-user lab machine. Release evidence and remaining checks are tracked in the repository readiness document.

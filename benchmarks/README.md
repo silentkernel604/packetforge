@@ -124,3 +124,7 @@ jq -c '{elapsed_s, window_s, cpu_pct, ram_pct_end, queues, interrupts}' results/
 The last interval can be shorter than one second. Windows shorter than half the requested interval still contribute counters but are excluded from CPU peaks because a few ticks can distort the percentage. RAM peaks include the initial reading. A failed poll or skipped deadline increases `missed`. The next sample spans the gap. Use `window_s` when calculating rates. An interrupted run can leave partial JSONL for diagnosis. Only completed JSON trials enter comparisons.
 
 These observations cover the traffic call, including generator startup and teardown. CPU percentages are interval averages and RAM is sampled at an instant. Brief spikes can be missed. Queue packet counts show activity. Check driver-specific drop, missed-packet or ring-full counters for evidence of congestion within an interval. Exact saturation timing requires finer instrumentation.
+
+## Cloud VM paths
+
+Use the [cloud procedure](../docs/validation/cloud-validation.md) for bounded private iperf3 TCP and UDP. The [required matrix](../docs/validation/cloud-benchmark-matrix.md) covers a client baseline and Linux routing through a separate DUT. Keep physical TRex modes on the dedicated lab. See [environment metadata](../docs/results-schema.md).

@@ -1,4 +1,6 @@
-# Isolated lab checklist
+# PF-012B · Isolated physical lab checklist
+
+Deferred beyond v1.0. This protocol remains mandatory for physical capacity claims. The [cloud gate](cloud-validation.md) is independent. Use the existing 10 GbE lab manifest for sustained or capacity runs and declare `--environment physical` for physical functional trials. The physical matrix reviewer excludes unidentified and virtual records. Retain original historical evidence separately.
 
 ```text
 Generator port 0 ── 10 GbE ── DUT port A
