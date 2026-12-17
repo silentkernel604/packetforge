@@ -4,8 +4,12 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"cmd/packetforge"))
+import pf_drops
 
 
 def read(path):
@@ -15,7 +19,7 @@ def read(path):
         return ""
 
 
-def telemetry(path, rss=None):
+def telemetry(path, rss=None, devices=None):
     # DPDK telemetry v2 uses a greeting and one JSON reply per datagram.
     with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as s:
         s.settimeout(2)
@@ -31,7 +35,8 @@ def telemetry(path, rss=None):
         if len(ports) != 2:
             raise ValueError("expected two DPDK ports")
         counters = {}
-        has_rss = rss is not None and "/packetforge/rss" in query("/")
+        commands = query("/") if rss is not None or devices is not None else []
+        has_rss = rss is not None and "/packetforge/rss" in commands
         for port in ports:
             if has_rss:
                 info = query(f"/packetforge/rss,{port}") or {}
@@ -39,6 +44,16 @@ def telemetry(path, rss=None):
                     if k.startswith("rx_q"):
                         counters[f"{port}/polled/{k}"] = info.pop(k)
                 rss[str(port)] = info
+            if devices is not None:
+                device = devices[str(port)] = {}
+                for op in ("info", "link_status"):
+                    if f"/ethdev/{op}" in commands:
+                        data = query(f"/ethdev/{op},{port}") or {}
+                        if isinstance(data, dict):
+                            device[op] = {k:v for k,v in data.items() if k.lower() in (
+                                "name", "driver_name", "driver", "port_id", "numa_node", "socket_id",
+                                "nb_rx_queues", "nb_tx_queues", "speed", "status", "duplex", "mtu",
+                                "rx_offloads", "tx_offloads", "firmware_version", "autoneg")}
             for op in ("stats", "xstats"):
                 values = query(f"/ethdev/{op},{port}")
                 if not values and op == "stats":
@@ -58,6 +73,9 @@ def linux(interfaces, rss, periodic=False):
         base = Path("/sys/class/net") / dev / "statistics"
         for key in ("rx_packets", "tx_packets", "rx_bytes", "tx_bytes", "rx_dropped", "tx_dropped"):
             counters[f"{dev}/{key}"] = int((base / key).read_text())
+        missed = read(base/"rx_missed_errors").strip()
+        if missed.isdecimal():
+            counters[f"{dev}/rx_missed_errors"] = int(missed)
         rss[dev] = {"rxq":len(list((base.parent/"queues").glob("rx-*")))}
         if shutil.which("ethtool"):
             if not periodic:
@@ -96,8 +114,10 @@ def snapshot(args, probes, periodic=False):
             limit = read(p/"max_energy_range_uj").strip()
             if energy.isdigit() and limit.isdigit():
                 power[p.name] = (int(energy), int(limit))
+    trace = getattr(args, "drop_sample", lambda: {"unavailable": "tracing disabled"})
     return dict(cpu=cpu, rss=rss, ram=100*(1-int(mem["MemAvailable"])/int(mem["MemTotal"])),
                 irq=irq, power=power, nic=nic, time=time.monotonic(),
+                dpdk=args.arch=="dpdk", drops=pf_drops.host_snapshot(trace),
                 ebpf={name: fn() for name, fn in probes.items()})
 
 
@@ -116,7 +136,9 @@ def interval(a, b):
     nic = difference(a["nic"], b["nic"])
     queues = {k: v for k, v in nic.items()
               if re.search(r"queue|q_[io]packets|(?:rx|tx)[_-]?q?[_-]?\d+", k, re.I)}
-    return dict(window_s=duration, cpu_pct=cpu, ram_pct_end=b["ram"],
+    drops = (pf_drops.report(a["drops"], b["drops"], nic, b["dpdk"])
+             if "drops" in a and "drops" in b else None)
+    return dict(drop_analysis=drops, window_s=duration, cpu_pct=cpu, ram_pct_end=b["ram"],
                 interrupts=difference(a["irq"], b["irq"]) or None,
                 nic=nic, queues=queues or None)
 

@@ -22,7 +22,20 @@ import (
 //go:embed dist/*
 var assets embed.FS
 
+type DropAnalysis struct {
+	Missed      map[string]count `json:"nic_missed"`
+	Queues      map[string]count `json:"rx_queue_drops"`
+	Backlog     *count           `json:"host_backlog"`
+	Netfilter   *count           `json:"host_netfilter"`
+	Socket      *count           `json:"host_socket_rcvbuff"`
+	Unknown     *count           `json:"host_unknown"`
+	Reasons     map[string]count `json:"host_reasons"`
+	Unavailable string           `json:"trace_unavailable,omitempty"`
+}
+
 type Trial struct {
+	Drops       *DropAnalysis   `json:"drop_analysis,omitempty"`
+	Inventory   string          `json:"inventory_file,omitempty"`
 	Version     json.RawMessage `json:"schema_version,omitempty"`
 	TrialNumber int             `json:"trial,omitempty"`
 	Delivered   []count         `json:"delivered,omitempty"`

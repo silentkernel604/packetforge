@@ -194,3 +194,18 @@ func TestTCPProofAndFlows(t *testing.T) {
 		t.Fatal(rows)
 	}
 }
+
+func TestDropScopes(t *testing.T) {
+	s := server{root: t.TempDir()}
+	row := `{"arch":"linux","timestamp":1,"gbps":1,"inventory_file":"metadata/inventory.json","drop_analysis":{"host_backlog":0,"host_netfilter":null,"host_reasons":{"NO_SOCKET":3},"rx_queue_drops":{"eth0/driver/rx_q0_drops":1}}}`
+	if err := os.WriteFile(filepath.Join(s.root, "one.json"), []byte(row), 0600); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	s.state(w, nil)
+	for _, key := range []string{`"host_backlog":0`, `"host_netfilter":null`, `"NO_SOCKET":3`, `"eth0/driver/rx_q0_drops":1`, `"inventory_file":"metadata/inventory.json"`} {
+		if !strings.Contains(w.Body.String(), key) {
+			t.Fatal(w.Body.String())
+		}
+	}
+}

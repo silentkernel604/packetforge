@@ -5,6 +5,8 @@
   "required": ["schema_version", "arch", "engine", "profile", "mode", "trial", "seconds", "timestamp", "loopback", "flows", "gbps"],
   "properties": {
     "schema_version": {"const": 1},
+    "inventory_file": {"const": "metadata/inventory.json"},
+    "drop_analysis": {"type": ["object", "null"]},
     "arch": {"enum": ["linux", "xdp", "dpdk"]},
     "engine": {"enum": ["trex", "iperf3"]},
     "mode": {"enum": ["functional", "sustained", "capacity"]},

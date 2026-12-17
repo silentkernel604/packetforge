@@ -105,6 +105,66 @@ function Spark({ data, id }) {
     </svg>
   );
 }
+function DropAnalysis({ data }) {
+  if (!data) return null;
+  const counters = [
+    ...Object.entries(data.nic_missed || {}).map(([name, n]) => [
+      "NIC missed packets",
+      name,
+      n,
+    ]),
+    ...Object.entries(data.rx_queue_drops || {}).map(([name, n]) => [
+      "RX queue drops",
+      name,
+      n,
+    ]),
+    ["Kernel backlog", "Host", data.host_backlog],
+    ["Firewall (Netfilter)", "Host", data.host_netfilter],
+    ["Socket receive buffer", "Host", data.host_socket_rcvbuff],
+    ["Unknown reason", "Host", data.host_unknown],
+  ];
+  return (
+    <section className="live">
+      <h2>
+        <TriangleAlert />
+        Packet drop analysis
+      </h2>
+      <p>
+        Selected trial · Device and host counters may overlap. A dash means
+        unavailable.
+      </p>
+      <div className="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Counter</th>
+              <th>Scope</th>
+              <th>Count</th>
+            </tr>
+          </thead>
+          <tbody>
+            {counters.map(([label, scope, n]) => (
+              <tr key={label + scope}>
+                <td>{label}</td>
+                <td>{scope}</td>
+                <td>{n?.toLocaleString() ?? "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {data.trace_unavailable && (
+        <p>Kernel reasons unavailable · {data.trace_unavailable}</p>
+      )}
+      {Object.keys(data.host_reasons || {}).length > 0 && (
+        <details>
+          <summary>Kernel reasons across the host</summary>
+          <pre>{JSON.stringify(data.host_reasons, null, 2)}</pre>
+        </details>
+      )}
+    </section>
+  );
+}
 function LiveHardware() {
   const [samples, update] = useState([]);
   useEffect(() => {
@@ -563,6 +623,7 @@ function App() {
             ))}
           </section>
         )}
+        <DropAnalysis data={current?.drop_analysis} />
         <div className="split">
           <section>
             <h2>

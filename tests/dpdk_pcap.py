@@ -59,7 +59,9 @@ def exercise(queues):
                     if not path.exists():
                         continue
                     rss = {}
-                    values = telemetry(str(path), rss)
+                    devices = {}
+                    values = telemetry(str(path), rss, devices)
+                    assert set(devices) == {"0", "1"}
                     if all(values.get(f"{p}/polled/rx_q{q}_packets") == len(SIZES)
                            for p in range(2) for q in range(queues)):
                         break

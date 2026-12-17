@@ -2,12 +2,18 @@
 """PacketForge Linux network monitor."""
 import argparse
 import ctypes as ct
+import json
 import math
 import socket
 import sys
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
+
+# The installed launcher runs with -I and imports only from its resolved directory.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pf_drops
+from pf_inventory import inventory
 
 PROTO = ("TCP", "UDP", "ICMP", "Other")
 SIZES = ("0-64", "65-128", "129-256", "257-512", "513-1514", "1515+")
@@ -15,7 +21,7 @@ WIDTH = len(PROTO) + len(SIZES)
 
 
 @contextmanager
-def attach(name, xdp=False):
+def attach(name, xdp=False, reason_offset=None):
     lib = ct.CDLL("libbpf.so.1", use_errno=True)
     ptr, num, string = ct.c_void_p, ct.c_int, ct.c_char_p
 
@@ -33,19 +39,24 @@ def attach(name, xdp=False):
     lookup = bind("bpf_map_lookup_elem", num, num, ptr, ptr)
     cpus = bind("libbpf_num_possible_cpus", num)()
     filename = "xdp.bpf.o" if xdp else "probe.bpf.o"
+    program = b"analyze" if xdp else b"observe"
+    map_name = b"ingress" if xdp else b"traffic"
+    width = XDP_WIDTH if xdp else WIDTH
+    if reason_offset:
+        filename, program = "drops.bpf.o", f"drop_{reason_offset}".encode()
+        map_name, width = b"drop_reasons", pf_drops.BINS
     obj = open_obj(bytes(Path(__file__).resolve().with_name(filename)), None)
     if not obj:
         raise OSError(f"Cannot open {filename}. Run make first.")
     try:
         if cpus <= 0 or load(obj):
             raise OSError("Cannot load eBPF. Check kernel support and BPF privileges.")
-        prog = find(obj, b"analyze" if xdp else b"observe")
-        counters = map_fd(obj, b"ingress" if xdp else b"traffic")
+        prog = find(obj, program)
+        counters = map_fd(obj, map_name)
         if not prog or counters < 0:
             raise OSError("Missing probe or map")
-        width = XDP_WIDTH if xdp else WIDTH
         get_map = bind("bpf_object__find_map_by_name", ptr, ptr, string)
-        table = get_map(obj, b"ingress" if xdp else b"traffic")
+        table = get_map(obj, map_name)
         if not table or bind("bpf_map__value_size", ct.c_uint32, ptr)(table) != width * 8:
             raise OSError("Counter layout mismatch. Rebuild the probes.")
         data = (ct.c_uint64 * (width * cpus))()
@@ -56,12 +67,16 @@ def attach(name, xdp=False):
                 raise OSError("Failed to read eBPF counters")
             return list(data)
 
-        if xdp:
-            create = bind("bpf_program__attach_xdp", ptr, ptr, num)
+        if xdp or reason_offset:
+            if reason_offset:
+                create = bind("bpf_program__attach_tracepoint", ptr, ptr, string, string)
+                link = create(prog, b"skb", b"kfree_skb")
+            else:
+                create = bind("bpf_program__attach_xdp", ptr, ptr, num)
+                link = create(prog, socket.if_nametoindex(name))
             destroy = bind("bpf_link__destroy", num, ptr)
-            link = create(prog, socket.if_nametoindex(name))
             if not link:
-                raise OSError(ct.get_errno(), f"Cannot attach XDP to {name}")
+                raise OSError(ct.get_errno(), "Cannot attach skb:kfree_skb" if reason_offset else f"Cannot attach XDP to {name}")
             try:
                 yield read
             finally:
@@ -158,28 +173,43 @@ def render_xdp(name, speed, before, after):
 
 
 def main():
-    from contextlib import nullcontext
     cli = argparse.ArgumentParser(prog="packetforge")
     commands = cli.add_subparsers(required=True, dest="command")
+    inspect = commands.add_parser("inspect", help="discover local hardware and kernel settings")
+    inspect.add_argument("--output", type=Path, help="save inventory as JSON")
+    drops = commands.add_parser("drops", help="device and host packet drop analysis")
     monitor = commands.add_parser("monitor", help="socket and device statistics")
     xdp = commands.add_parser("xdp", help="receive-side Ethernet analysis")
-    for command in (monitor, xdp):
+    for command in (monitor, xdp, drops):
         command.add_argument("-i", "--interface", required=True)
         command.add_argument("--interval", type=float, default=1, help="seconds per sample")
         command.add_argument("--once", action="store_true")
     xdp.set_defaults(stats_only=False)
+    drops.add_argument("--stats-only", action="store_true", help="skip kernel tracing")
     monitor.add_argument("--stats-only", action="store_true", help="skip privileged eBPF metrics")
     args = cli.parse_args()
+    if args.command == "inspect":
+        text = json.dumps(inventory(), indent=2)
+        if args.output:
+            args.output.write_text(text+"\n")
+        else:
+            print(text)
+        return
     if not math.isfinite(args.interval) or args.interval < 0.1:
         cli.error("interval must be finite and at least 0.1 seconds")
     name = args.interface
     index = socket.if_nametoindex(name)
     root = Path("/sys/class/net") / name
-    if not args.stats_only and int((root / "type").read_text()) not in (1, 772):
+    if args.command != "drops" and not args.stats_only and int((root / "type").read_text()) not in (1, 772):
         cli.error("use Ethernet or loopback for eBPF, or pass --stats-only")
     use_xdp = args.command == "xdp"
     display = render_xdp if use_xdp else render
-    with (nullcontext(lambda: []) if args.stats_only else attach(name, use_xdp)) as read:
+    with ExitStack() as stack:
+        drops_only = args.command == "drops"
+        read = (lambda: []) if args.stats_only or drops_only else stack.enter_context(attach(name, use_xdp))
+        if not use_xdp:
+            sample = stack.enter_context(pf_drops.trace(attach, not args.stats_only))
+            host, nic = pf_drops.host_snapshot(sample), pf_drops.device_snapshot(root)
         previous = snapshot(root, read)
         while True:
             time.sleep(args.interval)
@@ -191,8 +221,14 @@ def main():
             except (ValueError, OSError):
                 speed = 0
             clear = sys.stdout.isatty() and not args.once
-            print(("\033[H\033[2J" if clear else "") + display(name, speed, previous, current),
-                  flush=True)
+            output = (f"PACKETFORGE    {name}   /   {current[0]-previous[0]:.2f}s"
+                      if drops_only else display(name, speed, previous, current))
+            if not use_xdp:
+                new_host, new_nic = pf_drops.host_snapshot(sample), pf_drops.device_snapshot(root)
+                diff = {k:v-nic[k] for k,v in new_nic.items() if k in nic and v >= nic[k]}
+                output += "\n"+pf_drops.render(pf_drops.report(host, new_host, diff))
+                host, nic = new_host, new_nic
+            print(("\033[H\033[2J" if clear else "") + output, flush=True)
             if args.once:
                 break
             previous = current

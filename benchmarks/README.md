@@ -99,6 +99,10 @@ Every configured port must supply one RX packet counter per queue, including exp
 
 Missing evidence, single-queue baselines and failed checks remain in the raw files for diagnosis. The CSV and dashboard omit those multi-flow trials. Capacity search stops with `inconclusive_queues`. Comparisons group by RX queues and separate DPDK configurations with fewer polling workers than queues. Linux queue count is not a measurement of active CPUs. Check interrupts and per-core utilization separately.
 
+## Hardware inventory and drops
+
+Each run saves [hardware discovery](../docs/inspect-and-drops.md) in `metadata/inventory.json`. The trial and capacity summary reference it via `inventory_file`. Compare those inventories before interpreting performance differences. The `drop_analysis` section of each trial and interval keeps device counters and host-wide kernel reasons separate. These counts may overlap. Kernel tracing is optional and is skipped for DPDK and `--no-bpf`.
+
 ## Hardware timeline
 
 During each measured traffic call a background thread samples the host once a second. Linux and XDP use interface statistics and available ethtool counters. DPDK reads both ports through telemetry, including driver statistics and available PacketForge polling counters. Sampling adds some host CPU and disk activity. Use the same monitoring setup for each architecture.

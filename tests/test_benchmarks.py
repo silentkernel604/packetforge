@@ -153,6 +153,10 @@ class BenchmarkTests(unittest.TestCase):
                                     return_value={"delivered":[10, 10], "offered":[10, 10], "sent":20, "received":20, "gbps":0.001}))
                 if valid:
                     runner.run(args, ["bidirectional"])
+                    trial = json.loads((args.output/"bidirectional-1.json").read_text())
+                    inventory = json.loads((args.output/trial["inventory_file"]).read_text())
+                    self.assertEqual(inventory["benchmark"]["interfaces"], ["a", "b"])
+                    self.assertEqual(inventory["inventory_version"], 1)
                 else:
                     with self.assertRaisesRegex(RuntimeError, "traversal failed"):
                         runner.run(args, ["bidirectional"])
@@ -234,6 +238,7 @@ class ModeTests(unittest.TestCase):
                 runner.run(args,["64"])
                 runner.compare([args.output])
             summary=json.loads((args.output/"capacity.json").read_text())
+            self.assertTrue((args.output/summary["inventory_file"]).exists())
             self.assertEqual(summary["highest_verified"]["percent"],4)
             self.assertEqual(len(list(args.output.glob("64-*.json"))),6)
 

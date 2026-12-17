@@ -14,15 +14,20 @@ import time
 from contextlib import ExitStack, nullcontext
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/"cmd/packetforge"))
+
 from results import VERSION, validate
 from rss import distribution
 from modes import configure, rate, search
 from forwarding import forward, verify
 from timeline import monitor
-from metrics import metrics, snapshot
+from metrics import metrics, snapshot, telemetry
+from pf_inventory import inventory
+from packetforge import attach
+import pf_drops
 from traffic import MATRIX, TCP, flow_count, iperf, trex
 
-ROOT = Path(__file__).resolve().parents[1]
 ARCH = ("linux", "xdp", "dpdk")
 FIELDS = ("gbps", "wire_gbps", "mpps", "loss_pct", "latency_us", "tcp_rtt_us",
           "ram_pct_end", "cycles_per_packet", "package_watts", "gbps_per_watt")
@@ -90,12 +95,21 @@ def run(args, names):
                     if args.arch == "linux" and status.get("xdp"):
                         raise ValueError(f"unexpected XDP attachment on {dev}")
             if not args.no_bpf:
-                sys.path.insert(0, str(ROOT/"cmd/packetforge"))
-                from packetforge import attach
                 for dev in args.interfaces:
                     probes[dev] = stack.enter_context(attach(dev))
+        trace_enabled = args.arch != "dpdk" and not args.no_bpf
+        args.drop_sample = stack.enter_context(pf_drops.trace(attach, trace_enabled))
         snapshot(args, probes)
+        hardware = inventory()
+        hardware["benchmark"] = {"arch": args.arch, "interfaces": args.interfaces}
+        if args.arch == "dpdk" and getattr(args, "socket", None):
+            ports, rss = {}, {}
+            telemetry(args.socket, rss, devices=ports)
+            hardware["dpdk"] = dict(ports=ports, rss=rss)
         args.output.mkdir(parents=True, exist_ok=False)
+        inventory_file = "metadata/inventory.json"
+        (args.output/"metadata").mkdir()
+        (args.output/inventory_file).write_text(json.dumps(hardware, indent=2)+"\n")
         for name in names:
             mode = getattr(args, "mode", "functional")
             tcp = name in TCP
@@ -130,7 +144,8 @@ def run(args, names):
                         report.update(status="configuration_changed", eligible=False)
                     result["queue_validation"] = report
                     print("RX distribution:", report["status"], report.get("shares_pct"))
-                record = dict(schema_version=VERSION, arch=args.arch, profile=name, trial=trial, seconds=args.seconds,
+                record = dict(schema_version=VERSION, inventory_file=inventory_file,
+                              arch=args.arch, profile=name, trial=trial, seconds=args.seconds,
                               engine="iperf3" if tcp else "trex", pps=None if tcp else run_args.pps,
                               mode=mode, percent=percent, precheck=check,
                               flows=flow_count(name, getattr(args,"flows",8)),
@@ -146,7 +161,7 @@ def run(args, names):
 
             if mode == "capacity":
                 summary = search(name, args.percent, args.repeat, attempt)
-                summary.update(arch=args.arch, seconds=args.seconds, repeat=args.repeat)
+                summary.update(inventory_file=inventory_file, arch=args.arch, seconds=args.seconds, repeat=args.repeat)
                 text = json.dumps(summary, indent=2)
                 (args.output/"capacity.json").write_text(text)
                 print(text)

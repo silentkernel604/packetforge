@@ -17,7 +17,9 @@ PacketForge is a Linux network performance lab for comparing kernel, XDP and DPD
 
 ## Explore PacketForge
 
-Choose `packetforge xdp` for ingress analysis or `packetforge monitor` for bidirectional traffic on one Linux interface. In monitor mode, a socket filter counts traffic in per-CPU eBPF maps. Python reads one map entry per refresh. Packet payloads stay in the kernel.
+Run `packetforge inspect` to see CPU, memory, NUMA, NIC, IRQ, virtualization and cloud details. Each benchmark saves an inventory automatically. Use `packetforge drops -i eth0` to see device counters alongside host-wide backlog and kernel drop reasons. [Read the measurement guide](docs/inspect-and-drops.md).
+
+Choose `packetforge xdp` for ingress analysis or `packetforge monitor` for bidirectional traffic on one Linux interface. In monitor mode, a socket filter counts traffic in per-CPU eBPF maps. Python reads per-CPU counters each refresh. Packet payloads stay in the kernel.
 
 The [two-port XDP forwarder](docs/xdp.md#two-port-forwarding) runs only during explicitly enabled XDP benchmarks. The analyzer remains pass-through.
 
@@ -70,19 +72,21 @@ packetforge/
 └── results/
 ```
 
-Start with [architecture](docs/architecture.md), [Linux networking](docs/linux-networking.md) or the [DPDK forwarder guide](docs/dpdk.md). The separate drop probe is a placeholder. The monitoring directory is reserved for future modules. The terminal dashboard remains available in the Python CLI.
+Start with [architecture](docs/architecture.md), [Linux networking](docs/linux-networking.md) or the [DPDK forwarder guide](docs/dpdk.md). See [hardware discovery and drop analysis](docs/inspect-and-drops.md) for counter sources and scope. The monitoring directory is reserved for future modules. The terminal dashboard remains available in the Python CLI.
 
 ## Quick start
 
 On Debian 13 or Ubuntu 24.04 with a BPF-enabled kernel, Python 3.10+ and libbpf 1.x:
 
 ```sh
-sudo apt install build-essential clang libbpf-dev linux-libc-dev python3
+sudo apt install build-essential clang libbpf-dev linux-libc-dev python3 ethtool pciutils
 git clone https://github.com/silentkernel604/packetforge.git
 cd packetforge
 make
 make test
 sudo make install
+packetforge inspect --output inventory.json
+sudo packetforge drops --interface eth0 --once
 sudo packetforge monitor --interface eth0
 ```
 
