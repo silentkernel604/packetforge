@@ -48,7 +48,10 @@ function demo(t) {
     }),
   ).flat();
 }
-const key = (r) => [r.engine, r.profile, r.seconds, r.pps].join("|");
+const key = (r) =>
+  [r.mode, r.flows, r.tcp_mbps, r.engine, r.profile, r.seconds, r.pps].join(
+    "|",
+  );
 const cpu = (r) => {
   let a = Object.values(r?.cpu_pct || {});
   return a.length ? a.reduce((v, x) => v + x, 0) / a.length : null;
@@ -176,6 +179,10 @@ function App() {
     const lines = [
       [
         "source",
+        "mode",
+        "flows",
+        "tcp_mbps",
+        "wire_gbps",
         "architecture",
         "profile",
         "seconds",
@@ -188,6 +195,10 @@ function App() {
       ],
       ...subset.map((r) => [
         r.engine,
+        r.mode,
+        r.flows,
+        r.tcp_mbps,
+        r.wire_gbps,
         r.arch,
         r.profile,
         r.seconds,
@@ -300,13 +311,20 @@ function App() {
                     <option key={key(r)} value={key(r)}>
                       {mock
                         ? r.profile
-                        : r.engine +
+                        : r.mode +
+                          " · " +
+                          r.engine +
                           " · " +
                           r.profile +
                           " · " +
                           r.seconds +
                           "s" +
-                          (r.pps ? " · " + r.pps + " pps" : "")}
+                          (r.pps
+                            ? " · " + r.pps + " pps"
+                            : " · " + r.tcp_mbps + " Mbps/stream") +
+                          (r.profile === "multiple"
+                            ? " · " + r.flows + " flows"
+                            : "")}
                     </option>
                   ))}
                 </select>

@@ -126,3 +126,103 @@ class BenchmarkTests(unittest.TestCase):
             runner.verify(a, b, [10,0], True)
         with self.assertRaises(RuntimeError):
             runner.verify(a, dict(b, program_id=2), [10,10], True)
+
+class ModeTests(unittest.TestCase):
+    def test_line_rate(self):
+        from modes import rate
+        self.assertEqual(rate("64",100),14880952)
+        self.assertEqual(rate("1518",100),812743)
+        self.assertEqual(len(list(streams("multiple",10000,64))),64)
+        stats={"flow_stats":{1:{"tx_pkts":{0:12000},"rx_pkts":{1:12000}}}}
+        r=summarize(stats,{1:(0,64)},1)
+        self.assertEqual(r["wire_gbps"],0.008064)
+        self.assertEqual(r["gbps"],0.006144)
+
+    def test_binary_search(self):
+        from modes import search
+        def trial(pct, i):
+            return dict(sent=100,received=99 if pct>73 and i==2 else 100,
+                        wire_gbps=pct/10,mpps=pct,load_met=True)
+        r=search("64",100,2,trial)
+        self.assertEqual(r["highest_verified"]["percent"],73)
+        self.assertLessEqual(len(r["steps"]),7)
+        r=search("64",100,2,lambda p,i:dict(trial(p,i),load_met=False))
+        self.assertEqual(r["status"],"inconclusive_load")
+        self.assertIsNone(r["highest_verified"])
+        self.assertEqual(search("64",50,2,trial)["highest_verified"]["percent"],50)
+
+    def test_lab_control(self):
+        from modes import configure
+        from types import SimpleNamespace
+        args=SimpleNamespace(mode="functional",pps=12001,lab=None,seconds=10,
+                             repeat=2,percent=None,flows=8,tcp_mbps=10)
+        with self.assertRaises(ValueError):
+            configure(args,["64"])
+        args.mode="capacity"
+        args.pps=12000
+        args.profiles=["64"]
+        args.arch="linux"
+        args.interfaces=["lab0","lab1"]
+        args.trex="192.168.50.10"
+        args.iperf=None
+        with tempfile.TemporaryDirectory() as td:
+            args.lab=Path(td)/"lab.json"
+            lab=json.loads((runner.ROOT/"benchmarks/profiles/lab.example.json").read_text())
+            args.lab.write_text(json.dumps(lab))
+            with self.assertRaises(ValueError):
+                configure(args,args.profiles)
+            lab["isolated"]=True
+            args.lab.write_text(json.dumps(lab))
+            configure(args,args.profiles)
+            self.assertEqual(args.percent,10)
+            args.mode="sustained"
+            args.percent=11
+            with self.assertRaises(ValueError):
+                configure(args,args.profiles)
+
+    def test_capacity_loop(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as td,contextlib.ExitStack() as stack:
+            args=SimpleNamespace(mode="capacity",arch="dpdk",seconds=5,repeat=2,
+                                 interfaces=[],percent=4,output=Path(td)/"out",flows=8)
+            stack.enter_context(patch.object(runner,"snapshot"))
+            stack.enter_context(patch.object(runner,"trex",side_effect=lambda *_:
+                contextlib.nullcontext(lambda:{"delivered":[1,1]})))
+            stack.enter_context(patch.object(runner,"measure",return_value=dict(
+                gbps=0.1,wire_gbps=0.2,mpps=0.1,sent=5,received=5,load_met=True)))
+            with contextlib.redirect_stdout(io.StringIO()):
+                runner.run(args,["64"])
+                runner.compare([args.output])
+            summary=json.loads((args.output/"capacity.json").read_text())
+            self.assertEqual(summary["highest_verified"]["percent"],4)
+            self.assertEqual(len(list(args.output.glob("64-*.json"))),6)
+
+    def test_per_direction_load_and_mac_guard(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock, patch
+        from traffic import trex
+        from modes import rate
+
+        api = MagicMock()
+        client = api.STLClient.return_value
+        client.ports = {p: SimpleNamespace(streams={}) for p in (0, 1)}
+        macs = ["02:00:00:00:00:01", "02:00:00:00:00:02"]
+        client.get_port_attr.side_effect = lambda p: dict(src_mac=macs[p],speed=10,link="UP")
+        pps = rate("bidirectional", 10)
+        args = SimpleNamespace(mode="capacity",trex="127.0.0.1",seconds=10,pps=pps,
+                               percent=10,macs=macs[::-1])
+        modules = {"trex": SimpleNamespace(stl=SimpleNamespace(api=api)),
+                   "trex.stl": SimpleNamespace(api=api), "trex.stl.api": api}
+        with patch.dict(sys.modules, modules):
+            with self.assertRaises(ValueError), trex(args,"bidirectional"):
+                self.fail("accepted swapped MACs")
+            client.start.assert_not_called()
+            args.macs=macs
+            for multiplier, expected in [(1,True),(0.993,False)]:
+                counts = (pps*10, int(pps*10*multiplier))
+                client.get_pgid_stats.return_value={"flow_stats":{
+                    p+1:dict(tx_pkts={p:n},rx_pkts={1-p:n}) for p,n in enumerate(counts)}}
+                with trex(args,"bidirectional") as start:
+                    self.assertEqual(start()["load_met"],expected)
+            api.STLFlowLatencyStats.assert_not_called()

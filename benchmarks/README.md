@@ -21,7 +21,9 @@ Run `python3 benchmarks/runner.py plan` to see the matrix without sending traffi
 | TRex STL | bidirectional | One 512-byte flow per direction |
 | iperf3 | tcp-single, tcp-multiple, tcp-bidirectional | One, four or simultaneous opposite TCP streams |
 
-The single-flow case repeats the fixed 512-byte baseline. See [matrix.json](profiles/matrix.json). TRex uses benchmark addresses in 198.18.0.0/15 and sends to the opposite generator port's MAC. Its tagged latency streams offer 120–12,000 packets/s per direction in aggregate. The iperf3 limit is 10 Mbit/s per stream. These are fixed-load comparisons. They do not establish maximum forwarding capacity.
+See [benchmark modes](modes.md) for sustained-load and capacity measurement, configuration limits and wire-rate calculations.
+
+The single-flow case repeats the fixed 512-byte baseline. See [matrix.json](profiles/matrix.json). TRex uses benchmark addresses in 198.18.0.0/15 and sends to the opposite generator port's MAC. In default functional mode, tagged latency streams offer 120–12,000 packets/s per direction in aggregate. The functional iperf3 limit is 10 Mbit/s per stream. Use functional mode for fixed-load validation.
 
 ## Run the frame matrix
 
@@ -60,7 +62,7 @@ Repeat for XDP and DPDK using the corresponding DUT options above. Compare the t
 
 ## Interpreting results
 
-Each trial writes JSON. The CSV groups identical engine, profile, duration and requested packet rate, showing sample counts and medians of available values. Keep hardware, core allocation, offloads, monitoring settings and link speeds constant. Missing values are null or blank. Driver-reported zeros may indicate unsupported counters.
+Each trial writes JSON. The CSV groups identical mode, engine, profile, duration, flow count and configured rate, showing sample counts and medians of available values. Keep hardware, core allocation, offloads, monitoring settings and link speeds constant. Missing values are null or blank. Driver-reported zeros may indicate unsupported counters.
 
 | Signal | Scope |
 | --- | --- |

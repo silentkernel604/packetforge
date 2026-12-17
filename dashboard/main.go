@@ -22,6 +22,11 @@ import (
 var assets embed.FS
 
 type Trial struct {
+	Mode       string                     `json:"mode"`
+	Flows      int                        `json:"flows"`
+	TCP        int                        `json:"tcp_mbps"`
+	Wire       *float64                   `json:"wire_gbps"`
+	Load       *bool                      `json:"load_met"`
 	Validation map[string]json.RawMessage `json:"xdp_validation,omitempty"`
 	Arch       string                     `json:"arch"`
 	Profile    string                     `json:"profile"`
@@ -52,6 +57,21 @@ func (s *server) trials() []Trial {
 		var t Trial
 		b, e := os.ReadFile(path)
 		if e == nil && json.Unmarshal(b, &t) == nil && t.Time > 0 && t.Gbps != nil && (t.Arch == "linux" || t.Arch == "dpdk" || (t.Arch == "xdp" && t.Validation["preflight"] != nil && t.Validation["trial"] != nil)) {
+			if t.Load != nil && !*t.Load {
+				return nil
+			}
+			if t.Mode == "" {
+				t.Mode = "functional"
+			}
+			if t.Flows == 0 {
+				t.Flows = 1
+				if t.Profile == "multiple" {
+					t.Flows = 8
+				}
+			}
+			if t.Engine == "iperf3" && t.TCP == 0 {
+				t.TCP = 10
+			}
 			rows = append(rows, t)
 		}
 		return nil
@@ -120,10 +140,11 @@ func (s *server) metrics(w http.ResponseWriter, r *http.Request) {
 	latest := map[string]Trial{}
 	for _, t := range s.trials() {
 		labels := fmt.Sprintf("arch=%q,profile=%q,engine=%q,seconds=\"%d\",pps=\"%d\"", t.Arch, t.Profile, t.Engine, t.Seconds, t.PPS)
+		labels += fmt.Sprintf(",mode=%q,flows=\"%d\",tcp_mbps=\"%d\"", t.Mode, t.Flows, t.TCP)
 		latest[labels] = t
 	}
 	for labels, t := range latest {
-		for k, v := range map[string]*float64{"gbps": t.Gbps, "mpps": t.Mpps, "loss_percent": t.Loss, "trial_timestamp_seconds": &t.Time} {
+		for k, v := range map[string]*float64{"wire_gbps": t.Wire, "gbps": t.Gbps, "mpps": t.Mpps, "loss_percent": t.Loss, "trial_timestamp_seconds": &t.Time} {
 			if v != nil {
 				fmt.Fprintf(w, "packetforge_%s{%s} %g\n", k, labels, *v)
 			}

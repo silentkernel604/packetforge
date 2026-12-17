@@ -8,7 +8,7 @@ Open the [React dashboard and Grafana setup guide](dashboard/README.md) to explo
 
 [![PacketForge dashboard with simulated data](dashboard/preview.png)](dashboard/README.md)
 
-Compare prepared Linux, XDP and DPDK paths with the [benchmark runner](benchmarks/README.md). Preview the matrix with `python3 benchmarks/runner.py plan`.
+Compare prepared Linux, XDP and DPDK paths with the [benchmark runner](benchmarks/README.md). Choose [functional, sustained or capacity mode](benchmarks/modes.md). Preview the matrix with `python3 benchmarks/runner.py plan`.
 
 Build the [two-port C forwarder](docs/dpdk.md) separately with `make dpdk`. Run `make test-dpdk` to verify both directions using virtual ports.
 

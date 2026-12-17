@@ -14,13 +14,14 @@ import time
 from contextlib import ExitStack, nullcontext
 from pathlib import Path
 
+from modes import configure, rate, search
 from forwarding import forward, verify
 from metrics import metrics, snapshot
 from traffic import MATRIX, TCP, iperf, trex
 
 ROOT = Path(__file__).resolve().parents[1]
 ARCH = ("linux", "xdp", "dpdk")
-FIELDS = ("gbps", "mpps", "loss_pct", "latency_us", "tcp_rtt_us",
+FIELDS = ("gbps", "wire_gbps", "mpps", "loss_pct", "latency_us", "tcp_rtt_us",
           "ram_pct_end", "cycles_per_packet", "package_watts", "gbps_per_watt")
 
 
@@ -57,13 +58,18 @@ def preflight(args, sample, tcp):
     # Isolate validation traffic from the measurement window.
     test = argparse.Namespace(**vars(args))
     test.seconds, test.pps = 2, 120
-    before = sample()
+    test.mode, test.tcp_mbps = "functional", 1
+    before = sample() if sample else None
     if tcp:
         result = iperf(test, "tcp-bidirectional")
     else:
         with trex(test, "bidirectional") as start:
             result = start()
-    return verify(before, sample(), result["delivered"], True)
+    if sample:
+        return verify(before, sample(), result["delivered"], True)
+    if len(result["delivered"]) != 2 or min(result["delivered"]) <= 0:
+        raise RuntimeError("dedicated lab preflight failed")
+    return {"delivered": result["delivered"]}
 
 
 def run(args, names):
@@ -87,26 +93,50 @@ def run(args, names):
         snapshot(args, probes)
         args.output.mkdir(parents=True, exist_ok=False)
         for name in names:
-            for trial in range(1, args.repeat+1):
-                tcp = name in TCP
-                if args.arch == "xdp":
-                    check = preflight(args, sample, tcp)
-                context = nullcontext(lambda: iperf(args, name)) if tcp else trex(args, name)
+            mode = getattr(args, "mode", "functional")
+            tcp = name in TCP
+
+            def attempt(percent, trial):
+                run_args = argparse.Namespace(**vars(args))
+                if percent:
+                    run_args.percent = percent
+                    run_args.pps = rate(name, percent)
+                check = None
+                if args.arch == "xdp" or mode != "functional":
+                    check = preflight(run_args, sample if args.arch == "xdp" else None, tcp)
+                context = (nullcontext(lambda: iperf(run_args, name)) if tcp
+                           else trex(run_args, name))
                 with context as start:
                     if args.arch == "xdp":
                         before = sample()
-                    result = measure(args, probes, start)
+                    result = measure(run_args, probes, start)
                     if args.arch == "xdp":
                         proof = verify(before, sample(), result["delivered"],
                                        tcp or name == "bidirectional")
                         result["xdp_validation"] = dict(preflight=check, trial=proof)
                 record = dict(arch=args.arch, profile=name, trial=trial, seconds=args.seconds,
-                              engine="iperf3" if tcp else "trex", pps=None if tcp else args.pps,
+                              engine="iperf3" if tcp else "trex", pps=None if tcp else run_args.pps,
+                              mode=mode, percent=percent, precheck=check,
+                              flows=getattr(args,"flows",8) if name=="multiple" else 1,
+                              tcp_mbps=args.tcp_mbps if tcp else None,
                               host=socket.gethostname(), timestamp=time.time(),
                               interfaces=args.interfaces, loopback=tcp and not args.client,
                               **result)
-                (args.output/f"{name}-{trial}.json").write_text(json.dumps(record, indent=2))
-                print(name, trial, round(result["gbps"], 6), "Gbps", flush=True)
+                prefix = f"{name}-{percent}pct" if percent else name
+                (args.output/f"{prefix}-{trial}.json").write_text(json.dumps(record, indent=2))
+                print(prefix, trial, round(result["gbps"], 6), "Gbps",
+                      "LOAD MISSED" if result.get("load_met") is False else "", flush=True)
+                return record
+
+            if mode == "capacity":
+                summary = search(name, args.percent, args.repeat, attempt)
+                summary.update(arch=args.arch, seconds=args.seconds, repeat=args.repeat)
+                text = json.dumps(summary, indent=2)
+                (args.output/"capacity.json").write_text(text)
+                print(text)
+            else:
+                for trial in range(1, args.repeat+1):
+                    attempt(getattr(args, "percent", None), trial)
 
 
 def compare(paths):
@@ -116,7 +146,12 @@ def compare(paths):
         if not files:
             raise ValueError(f"no samples in {path}")
         for file in files:
+            if file.name == "capacity.json":
+                continue
             row = json.loads(file.read_text())
+            if row.get("load_met") is False:
+                print(f"excluding off-target sample {file}", file=sys.stderr)
+                continue
             if row["arch"] == "xdp" and not all(row.get("xdp_validation", {}).get(k) for k in ("preflight", "trial")):
                 raise ValueError(f"unverified XDP sample: {file}")
             if row.get("loopback"):
@@ -125,9 +160,11 @@ def compare(paths):
                 for label, number in (row.get(section) or {}).items():
                     row[f"{section}/{label}"] = number
             key = tuple(row[k] for k in ("engine","profile","seconds","pps"))
+            key += (row.get("mode","functional"),row.get("flows",8 if row["profile"]=="multiple" else 1),
+                    row.get("tcp_mbps",10 if row["engine"]=="iperf3" else None))
             groups.setdefault(key, {}).setdefault(row["arch"], []).append(row)
     output = csv.writer(sys.stdout)
-    output.writerow(["engine","profile","seconds","pps","metric",*ARCH])
+    output.writerow(["engine","profile","seconds","pps","mode","flows","tcp_mbps","metric",*ARCH])
     for key, arches in groups.items():
         detailed = sorted({k for rows in arches.values() for row in rows for k in row if "/" in k})
         for field in ("samples", *FIELDS, *detailed):
@@ -145,7 +182,8 @@ def compare(paths):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     p = parser.add_subparsers(dest="command", required=True)
-    p.add_parser("plan")
+    plan = p.add_parser("plan")
+    plan.add_argument("--percent", type=int, choices=range(1,101), metavar="1..100")
     p.add_parser("compare").add_argument("paths", type=Path, nargs="+")
     r = p.add_parser("run")
     r.add_argument("arch", choices=ARCH)
@@ -158,18 +196,30 @@ def main():
     r.add_argument("--no-bpf", action="store_true")
     r.add_argument("--seconds", type=int, default=10)
     r.add_argument("--repeat", type=int, default=3)
-    r.add_argument("--pps", type=int, default=12000)
+    r.add_argument("--pps", type=int)
+    r.add_argument("--mode", choices=["functional", "sustained", "capacity"], default="functional")
+    r.add_argument("--lab", type=Path)
+    r.add_argument("--percent", type=int)
+    r.add_argument("--flows", type=int, default=8)
+    r.add_argument("--tcp-mbps", type=int, default=10)
     r.add_argument("--output", required=True, type=Path)
     r.add_argument("--profiles", nargs="+", choices=[*MATRIX,*TCP])
     args = parser.parse_args()
     if args.command=="plan":
+        if args.percent:
+            print("profile,pps_per_direction,wire_gbps_per_direction")
+            for name in MATRIX:
+                print(f"{name},{rate(name,args.percent)},{args.percent/10}")
+            return
         for name in [*MATRIX,*TCP]:
             print(name, "iperf3" if name in TCP else "TRex", *ARCH)
         return
     if args.command=="compare":
         return compare(args.paths)
-    if not (1<=args.seconds<=60 and 1<=args.repeat<=10 and 120<=args.pps<=12000):
-        parser.error("seconds 1..60, repeat 1..10, pps 120..12000")
+    if args.mode != "functional" and args.pps is not None:
+        parser.error("--pps is functional only")
+    if args.pps is None:
+        args.pps = 12000
     if (args.arch == "xdp") != args.forward:
         parser.error("XDP trials require explicit --forward on two isolated lab ports")
     if args.arch!="dpdk" and not args.interfaces:
@@ -182,6 +232,10 @@ def main():
         parser.error("provide --trex and/or --iperf for selected profiles")
     if args.iperf and not args.client and not ipaddress.ip_address(args.iperf).is_loopback:
         parser.error("provide --client for an external iperf3 endpoint")
+    try:
+        configure(args, names)
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
     run(args, names)
 
 

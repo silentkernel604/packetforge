@@ -1,0 +1,11 @@
+{
+  "isolated": false,
+  "line_gbps": 10,
+  "max_percent": 10,
+  "interfaces": ["lab0", "lab1"],
+  "socket": "/var/run/dpdk/rte/dpdk_telemetry.v2",
+  "trex": "192.168.50.10",
+  "macs": ["02:00:00:00:00:01", "02:00:00:00:00:02"],
+  "client": "192.168.50.11",
+  "iperf": "198.18.0.2"
+}

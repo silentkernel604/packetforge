@@ -2,7 +2,7 @@
 
 ![Dashboard with simulated data](preview.png)
 
-The Go server embeds a React client and serves a Prometheus endpoint. The client polls every two seconds. It shows the latest completed trial for each architecture with the same engine, profile, duration and requested packet rate. Select an architecture to update the cards, per-core chart and packet sizes. Sparklines cover up to 24 trials. Export downloads all samples matching the selected workload. For medians use the [benchmark comparison CLI](../benchmarks/README.md).
+The Go server embeds a React client and serves a Prometheus endpoint. The client polls every two seconds. It shows the latest completed trial for each architecture with the same mode, engine, profile, duration, flow count and rate settings. Select an architecture to update the cards, per-core chart and packet sizes. Sparklines cover up to 24 trials. Export downloads all samples matching the selected workload. For medians use the [benchmark comparison CLI](../benchmarks/README.md).
 
 ## Build and open
 

@@ -7,10 +7,10 @@ MATRIX = json.loads((Path(__file__).parent/"profiles/matrix.json").read_text())
 TCP = ["tcp-single", "tcp-multiple", "tcp-bidirectional"]
 
 
-def streams(name, pps):
+def streams(name, pps, flows=8):
     mix = MATRIX[name]
     weight = sum(w for _, w in mix)
-    flows = 8 if name == "multiple" else 1
+    flows = flows if name == "multiple" else 1
     for port in range(2 if name == "bidirectional" else 1):
         for size, count in mix:
             for flow in range(flows):
@@ -21,6 +21,8 @@ def summarize(stats, groups, seconds):
     sent = received = octets = 0
     sizes = {}
     delivery = {}
+    offered = {}
+    wire = {}
     times = []
     for gid, (port, size) in groups.items():
         data = stats["flow_stats"][gid]
@@ -28,6 +30,8 @@ def summarize(stats, groups, seconds):
         rx = data["rx_pkts"].get(1-port, 0)
         if tx <= 0 or not 0 <= rx <= tx:
             raise ValueError("invalid TRex counters or no transmission")
+        offered[port] = offered.get(port, 0) + tx
+        wire[port] = wire.get(port, 0) + tx*(size+20)*8
         sent += tx
         received += rx
         delivery[port] = delivery.get(port, 0) + rx
@@ -37,7 +41,10 @@ def summarize(stats, groups, seconds):
         if rx and isinstance(avg, (int, float)) and avg >= 0:
             times.append((avg, rx))
     latency = sum(t*n for t, n in times)/received if received and sum(n for _, n in times)==received else None
-    return dict(sent=sent, received=received, gbps=octets*8/seconds/1e9,
+    return dict(tx_pps_by_port={p:n/seconds for p,n in offered.items()},
+                tx_wire_gbps_by_port={p:n/seconds/1e9 for p,n in wire.items()},
+                wire_gbps=(octets+20*received)*8/seconds/1e9,
+                sent=sent, received=received, gbps=octets*8/seconds/1e9,
                 mpps=received/seconds/1e6, loss_pct=100*(sent-received)/sent,
                 latency_us=latency, frame_counts=sizes, delivered=list(delivery.values()))
 
@@ -54,8 +61,16 @@ def trex(args, name):
         client.acquire(ports=ports, force=False)
         if any(client.ports[p].streams for p in ports):
             raise ValueError("TRex ports 0 and 1 must be dedicated and empty")
+        if hasattr(args, "macs"):
+            for port in ports:
+                info = client.get_port_attr(port)
+                if (info["src_mac"].lower() != args.macs[port] or info["speed"] != 10
+                        or info["link"] != "UP"):
+                    raise ValueError("lab port MAC, speed or link mismatch")
+        high = getattr(args, "mode", "functional") != "functional"
+        stat = stl.STLFlowStats if high else stl.STLFlowLatencyStats
         try:
-            for gid, (p, size, flow, rate) in enumerate(streams(name, args.pps), 1):
+            for gid, (p, size, flow, rate) in enumerate(streams(name, args.pps, getattr(args, "flows", 8)), 1):
                 mac = client.get_port_attr(1-p)["src_mac"]
                 frame = (stl.Ether(dst=mac) /
                          stl.IP(src=f"198.18.{p}.1", dst=f"198.18.{1-p}.1") /
@@ -63,7 +78,7 @@ def trex(args, name):
                 frame = frame / (b"x"*(size-4-len(frame)))
                 stream = stl.STLStream(packet=stl.STLPktBuilder(pkt=frame),
                                        mode=stl.STLTXCont(pps=rate),
-                                       flow_stats=stl.STLFlowLatencyStats(pg_id=gid))
+                                       flow_stats=stat(pg_id=gid))
                 client.add_streams(stream, ports=[p])
                 groups[gid] = (p, size)
             client.clear_stats(ports=ports)
@@ -71,7 +86,13 @@ def trex(args, name):
             def run():
                 client.start(ports=active, duration=args.seconds)
                 client.wait_on_traffic(ports=active, timeout=args.seconds+10, rx_delay_ms=200)
-                return summarize(client.get_pgid_stats(list(groups)), groups, args.seconds)
+                result = summarize(client.get_pgid_stats(list(groups)), groups, args.seconds)
+                if high:
+                    expected = args.percent/10
+                    result["load_met"] = all(
+                        abs(value/expected-1) <= 0.005
+                        for value in result["tx_wire_gbps_by_port"].values())
+                return result
             yield run
         finally:
             running = [p for p in active if p in client.get_active_ports()]
@@ -84,7 +105,7 @@ def trex(args, name):
 
 def iperf(args, name):
     cmd = ["iperf3", "-J", "-c", args.iperf, "-t", str(args.seconds),
-           "-P", "4" if name == "tcp-multiple" else "1", "-b", "10M"]
+           "-P", "4" if name == "tcp-multiple" else "1", "-b", f"{getattr(args, 'tcp_mbps', 10)}M"]
     if name == "tcp-bidirectional":
         cmd.append("--bidir")
     if args.client:
