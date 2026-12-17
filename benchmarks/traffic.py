@@ -19,6 +19,7 @@ def streams(name, pps):
 
 def summarize(stats, groups, seconds):
     sent = received = octets = 0
+    sizes = {}
     times = []
     for gid, (port, size) in groups.items():
         data = stats["flow_stats"][gid]
@@ -29,13 +30,14 @@ def summarize(stats, groups, seconds):
         sent += tx
         received += rx
         octets += rx*size
+        sizes[size] = sizes.get(size, 0) + rx
         avg = stats.get("latency", {}).get(gid, {}).get("latency", {}).get("average")
         if rx and isinstance(avg, (int, float)) and avg >= 0:
             times.append((avg, rx))
     latency = sum(t*n for t, n in times)/received if received and sum(n for _, n in times)==received else None
     return dict(sent=sent, received=received, gbps=octets*8/seconds/1e9,
                 mpps=received/seconds/1e6, loss_pct=100*(sent-received)/sent,
-                latency_us=latency)
+                latency_us=latency, frame_counts=sizes)
 
 
 @contextmanager

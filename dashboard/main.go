@@ -1,0 +1,162 @@
+// Run from the repository root. Only startup arguments can configure a test.
+package main
+
+import (
+	"embed"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed dist/*
+var assets embed.FS
+
+type Trial struct {
+	Arch    string             `json:"arch"`
+	Profile string             `json:"profile"`
+	Engine  string             `json:"engine"`
+	Seconds int                `json:"seconds"`
+	PPS     int                `json:"pps"`
+	Time    float64            `json:"timestamp"`
+	Gbps    *float64           `json:"gbps"`
+	Mpps    *float64           `json:"mpps"`
+	Loss    *float64           `json:"loss_pct"`
+	CPU     map[string]float64 `json:"cpu_pct"`
+	Sizes   map[string]int64   `json:"frame_counts"`
+}
+type server struct {
+	sync.Mutex
+	root   string
+	args   []string
+	cmd    *exec.Cmd
+	status string
+}
+
+func (s *server) trials() []Trial {
+	rows := []Trial{}
+	filepath.WalkDir(s.root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() || !strings.HasSuffix(path, ".json") {
+			return nil
+		}
+		var t Trial
+		b, e := os.ReadFile(path)
+		if e == nil && json.Unmarshal(b, &t) == nil && t.Time > 0 && t.Gbps != nil && (t.Arch == "linux" || t.Arch == "dpdk" || t.Arch == "xdp") {
+			rows = append(rows, t)
+		}
+		return nil
+	})
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Time < rows[j].Time })
+	return rows
+}
+func (s *server) control(w http.ResponseWriter, r *http.Request) {
+	s.Lock()
+	defer s.Unlock()
+	if r.Method != "POST" || r.Header.Get("X-PacketForge") != "1" || len(s.args) == 0 {
+		http.Error(w, "Controls disabled", 403)
+		return
+	}
+	if r.URL.Path == "/stop" {
+		if s.cmd == nil {
+			http.Error(w, "No active run", 409)
+			return
+		}
+		if err := s.cmd.Process.Signal(os.Interrupt); err != nil {
+			http.Error(w, err.Error(), 409)
+			return
+		}
+		s.status = "Stopping"
+		return
+	}
+	if s.cmd != nil {
+		http.Error(w, "Already running", 409)
+		return
+	}
+	dir := filepath.Join(s.root, time.Now().UTC().Format("20060102-150405.000000000"))
+	args := append([]string{"benchmarks/runner.py", "run"}, s.args...)
+	cmd := exec.Command("python3", append(args, "--output", dir)...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	s.cmd = cmd
+	s.status = "Running"
+	go func() {
+		err := cmd.Wait()
+		s.Lock()
+		defer s.Unlock()
+		s.cmd = nil
+		if s.status == "Stopping" {
+			s.status = "Stopped"
+		} else if err != nil {
+			s.status = "Failed"
+			log.Print(err)
+		} else {
+			s.status = "Complete"
+		}
+	}()
+}
+func (s *server) state(w http.ResponseWriter, r *http.Request) {
+	rows := s.trials()
+	s.Lock()
+	defer s.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"rows": rows, "status": s.status, "enabled": len(s.args) > 0, "target": strings.Join(s.args, " ")})
+}
+func (s *server) metrics(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+	latest := map[string]Trial{}
+	for _, t := range s.trials() {
+		labels := fmt.Sprintf("arch=%q,profile=%q,engine=%q,seconds=\"%d\",pps=\"%d\"", t.Arch, t.Profile, t.Engine, t.Seconds, t.PPS)
+		latest[labels] = t
+	}
+	for labels, t := range latest {
+		for k, v := range map[string]*float64{"gbps": t.Gbps, "mpps": t.Mpps, "loss_percent": t.Loss, "trial_timestamp_seconds": &t.Time} {
+			if v != nil {
+				fmt.Fprintf(w, "packetforge_%s{%s} %g\n", k, labels, *v)
+			}
+		}
+		for core, v := range t.CPU {
+			fmt.Fprintf(w, "packetforge_cpu_percent{%s,core=%q} %g\n", labels, core, v)
+		}
+		for size, v := range t.Sizes {
+			fmt.Fprintf(w, "packetforge_frames{%s,size=%q} %d\n", labels, size, v)
+		}
+	}
+}
+func main() {
+	root := flag.String("results", "results", "directory of benchmark trials")
+	port := flag.Int("port", 8787, "loopback port")
+	flag.Parse()
+	s := &server{root: *root, args: flag.Args(), status: "Idle"}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api", s.state)
+	mux.HandleFunc("/start", s.control)
+	mux.HandleFunc("/stop", s.control)
+	mux.HandleFunc("/metrics", s.metrics)
+	files, _ := fs.Sub(assets, "dist")
+	mux.Handle("/", http.FileServer(http.FS(files)))
+	addr := fmt.Sprintf("127.0.0.1:%d", *port)
+	log.Print("http://", addr)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != addr && r.Host != fmt.Sprintf("localhost:%d", *port) {
+			http.Error(w, "Local access only", 403)
+			return
+		}
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Cache-Control", "no-store")
+		mux.ServeHTTP(w, r)
+	})
+	log.Fatal(http.ListenAndServe(addr, handler))
+}

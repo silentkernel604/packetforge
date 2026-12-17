@@ -27,6 +27,7 @@ class BenchmarkTests(unittest.TestCase):
                  "latency": {1: {"latency":{"average":10}}, 2: {"latency":{"average":20}}}}
         result = summarize(stats, {1:(0,64), 2:(1,128)}, 2)
         self.assertEqual(result["loss_pct"], 25)
+        self.assertEqual(result["frame_counts"], {64:90, 128:60})
         self.assertEqual(result["latency_us"], 14)
         self.assertEqual(result["mpps"], 0.000075)
         self.assertEqual(result["gbps"], (90*64+60*128)*4/1e9)

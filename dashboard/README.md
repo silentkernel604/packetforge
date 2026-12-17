@@ -1,0 +1,42 @@
+# PacketForge dashboard
+
+![Dashboard with simulated data](preview.png)
+
+The Go server embeds a React client and serves a Prometheus endpoint. The client polls every two seconds. It shows the latest completed trial for each architecture with the same engine, profile, duration and requested packet rate. Select an architecture to update the cards, per-core chart and packet sizes. Sparklines cover up to 24 trials. Export downloads all samples matching the selected workload. For medians use the [benchmark comparison CLI](../benchmarks/README.md).
+
+## Build and open
+
+From the repository root with Go 1.22+, Node 20+ and npm:
+
+```sh
+make dashboard
+dashboard/packetforge-dashboard
+```
+
+Open http://127.0.0.1:8787 on the same host. The default mode reads trial JSON below results/. With no trials the browser shows a labeled simulation. Start demo animates examples locally without submitting jobs or exporting demo metrics to Prometheus. Set `-results PATH` to change the input and output directory or `-port 8888` to change the loopback port.
+
+## Enable test controls
+
+Only enable controls on a trusted, single-user lab host. The server listens on loopback without authentication. Any local user with HTTP access could trigger the configured test. Keep it private. The browser cannot supply command-line arguments.
+
+Pass fixed [runner arguments](../benchmarks/README.md) after the separator. Omit the run verb and output path. The server creates a timestamped directory for each test. For a loopback smoke test, start `iperf3 -s -B 127.0.0.1` in another terminal, then run:
+
+```sh
+dashboard/packetforge-dashboard -results results/smoke -- linux --interfaces lo --no-bpf --iperf 127.0.0.1 --profiles tcp-single --seconds 5 --repeat 2
+```
+
+Start test launches the configured runner. Stop sends an interrupt to that process. Completed trials remain available. Watch the server terminal for runner errors. Stop a job before exiting the server. Keep smoke results separate from lab data.
+
+CPU usage is the mean of the reported core percentages. The size chart uses received TRex frame counts saved by the updated runner. Older files and TCP tests may lack these counts. Missing fields remain unavailable. TCP comparisons use Gbps. Results change when a trial file is written, so they can lag the running job.
+
+## Grafana
+
+1. Merge the scrape job in [prometheus.yml](grafana/prometheus.yml) into a Prometheus instance on the same host. Check http://127.0.0.1:8787/metrics for measured samples.
+2. Configure that Prometheus instance as a Grafana data source.
+3. In Grafana choose Dashboards → New → Import, upload [packetforge.json](grafana/packetforge.json), select the data source and import.
+
+Grafana shows the latest trial per workload and architecture. Check the last trial timestamp for freshness. The React app owns test controls and CSV export. Grafana needs no access to those endpoints.
+
+## Tests
+
+Run `make test-dashboard` from the repository root. The Go tests use a local substitute process to verify control behavior without generating network traffic.

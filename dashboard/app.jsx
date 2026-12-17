@@ -1,0 +1,492 @@
+import React, { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Layers3,
+  Activity,
+  ArrowRightLeft,
+  Cpu,
+  TriangleAlert,
+  ChartNoAxesColumn,
+  Boxes,
+  Play,
+  Square,
+  GitCompareArrows,
+  Download,
+  ChevronDown,
+  X,
+  Clock3,
+  FlaskConical,
+  Database,
+} from "lucide-react";
+import "@fontsource-variable/inter/index.css";
+import "./style.css";
+const names = { linux: "Linux", xdp: "XDP", dpdk: "DPDK" },
+  colors = ["#829cff", "#b395ff", "#3bdcb5", "#ffb669", "#f482ad", "#6dcbff"];
+function demo(t) {
+  return Array.from({ length: 24 }, (_, i) =>
+    Object.keys(names).map((arch, k) => {
+      let n = i + t - 23,
+        jitter = 1 + 0.036 * Math.sin(n * 0.7) + 0.02 * Math.sin(n * 2.2);
+      return {
+        arch,
+        engine: "demo",
+        profile: "Mixed frames",
+        seconds: 1,
+        pps: 0,
+        timestamp: n,
+        gbps: [3.69, 8.4, 9.84][k] * jitter,
+        mpps: [5.5, 12.5, 14.64][k] * jitter,
+        cpu_pct: Object.fromEntries(
+          [55, 50, 36, 30].map((v, j) => [
+            "cpu" + j,
+            v + 3 * Math.sin(n + j * 2),
+          ]),
+        ),
+        loss_pct: 0.02 + 0.012 * Math.sin(n * 1.7),
+        frame_counts: { 64: 60, 128: 20, 512: 10, 1518: 10 },
+      };
+    }),
+  ).flat();
+}
+const key = (r) => [r.engine, r.profile, r.seconds, r.pps].join("|");
+const cpu = (r) => {
+  let a = Object.values(r?.cpu_pct || {});
+  return a.length ? a.reduce((v, x) => v + x, 0) / a.length : null;
+};
+const num = (v, d = 2) => (v == null ? "—" : Number(v.toFixed(d)).toString());
+const cards = [
+  ["Throughput", "Gbps", (r) => r?.gbps, Activity, colors[2]],
+  ["Packet rate", "Mpps", (r) => r?.mpps, ArrowRightLeft, colors[0]],
+  ["CPU usage", "%", cpu, Cpu, colors[1]],
+  ["Packet loss", "%", (r) => r?.loss_pct, TriangleAlert, colors[3]],
+];
+function Spark({ data, id }) {
+  if (data.length < 2) return <small>Awaiting history</small>;
+  let lo = Math.min(...data),
+    span = Math.max(...data) - lo;
+  let points = data
+    .map(
+      (v, i) =>
+        (i * 240) / (data.length - 1) +
+        "," +
+        (span ? 37 - (32 * (v - lo)) / span : 20),
+    )
+    .join(" ");
+  return (
+    <svg className="spark" viewBox="0 0 240 42" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id={"fill" + id} x2="0" y2="1">
+          <stop stopColor="currentColor" stopOpacity=".25" />
+          <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <polygon
+        points={"0,42 " + points + " 240,42"}
+        fill={"url(#fill" + id + ")"}
+      />
+      <polyline
+        points={points}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+function App() {
+  const [server, set] = useState(null),
+    [err, error] = useState(""),
+    [tick, step] = useState(0),
+    [playing, play] = useState(false),
+    [selected, select] = useState(""),
+    [arch, pick] = useState(""),
+    [modal, show] = useState(false),
+    [sample, preview] = useState(false);
+  async function refresh() {
+    try {
+      let res = await fetch("/api");
+      if (!res.ok) throw Error();
+      set(await res.json());
+      error("");
+    } catch {
+      error("Server unavailable");
+    }
+  }
+  useEffect(() => {
+    refresh();
+    let h = setInterval(refresh, 2000);
+    return () => clearInterval(h);
+  }, []);
+  useEffect(() => {
+    if (playing) {
+      let h = setInterval(() => step((t) => t + 1), 1000);
+      return () => clearInterval(h);
+    }
+  }, [playing]);
+  if (!server) return <main>{err || "Loading trials…"}</main>;
+  const mock = sample || (!server.enabled && !server.rows.length),
+    rows = mock ? demo(tick) : server.rows;
+  const profiles = [...new Map(rows.map((r) => [key(r), r])).values()];
+  const subset = rows.filter(
+    (r) => key(r) === (selected || key(rows.at(-1) || {})),
+  );
+  const latest = Object.keys(names).map((a) =>
+    subset.filter((r) => r.arch == a).at(-1),
+  );
+  const current =
+    subset.filter((r) => !arch || r.arch == arch).at(-1) || subset.at(-1);
+  const history = subset.filter((r) => r.arch == current?.arch).slice(-24);
+  const running = mock
+    ? playing
+    : ["Running", "Stopping"].includes(server.status);
+  const cpus = Object.entries(current?.cpu_pct || {}).sort(([a], [b]) =>
+    a.localeCompare(b, undefined, { numeric: true }),
+  );
+  const sizes = Object.entries(current?.frame_counts || {}),
+    total = sizes.reduce((a, [k, v]) => a + v, 0);
+  let pos = 0;
+  const ring = sizes
+    .map(([k, v], i) => {
+      let start = pos;
+      pos += (v / total) * 100;
+      return colors[[2, 0, 1, 3, 4, 5][i % 6]] + " " + start + "% " + pos + "%";
+    })
+    .join(",");
+  const measure = subset.some((r) => r.mpps != null) ? "mpps" : "gbps";
+  const unit = measure == "mpps" ? "Mpps" : "Gbps";
+  const max = Math.max(0.000001, ...latest.map((r) => r?.[measure] || 0));
+  async function action(path) {
+    if (mock) {
+      play(path == "start");
+      return;
+    }
+    let res = await fetch("/" + path, {
+      method: "POST",
+      headers: { "X-PacketForge": "1" },
+    });
+    if (!res.ok) return error(await res.text());
+    if (path == "start") {
+      select("");
+      pick("");
+    }
+    refresh();
+  }
+  function download() {
+    const lines = [
+      [
+        "source",
+        "architecture",
+        "profile",
+        "seconds",
+        "pps",
+        "timestamp",
+        "gbps",
+        "mpps",
+        "cpu_pct",
+        "loss_pct",
+      ],
+      ...subset.map((r) => [
+        r.engine,
+        r.arch,
+        r.profile,
+        r.seconds,
+        r.pps,
+        r.timestamp,
+        r.gbps,
+        r.mpps,
+        cpu(r),
+        r.loss_pct,
+      ]),
+    ];
+    let a = document.createElement("a");
+    a.href = URL.createObjectURL(
+      new Blob(
+        [
+          lines
+            .map((row) =>
+              row
+                .map(
+                  (v) =>
+                    '"' +
+                    String(v ?? "")
+                      .replace(/^[=+@-]/, "'$&")
+                      .replaceAll('"', '""') +
+                    '"',
+                )
+                .join(","),
+            )
+            .join("\n"),
+        ],
+        { type: "text/csv" },
+      ),
+    );
+    a.download = mock ? "demo.csv" : "packetforge.csv";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 500);
+  }
+  return (
+    <>
+      <header>
+        <nav>
+          <div className="logo">
+            <Layers3 size={28} />
+            PACKETFORGE
+          </div>
+          <span className="divider" />{" "}
+          <span className="sub">Benchmark dashboard</span>
+          <span className={"badge " + (running ? "on" : "")}>
+            <i />
+            {mock
+              ? playing
+                ? "Demo running"
+                : "Demo ready"
+              : server.status == "Running"
+                ? "Benchmark running"
+                : server.status}
+          </span>
+        </nav>
+      </header>
+      <main>
+        <div className="head">
+          <div>
+            <h1>Performance overview</h1>
+            <div className="meta">
+              {mock ? (
+                <>
+                  <FlaskConical />
+                  Simulated data
+                </>
+              ) : (
+                <>
+                  <Database />
+                  Saved trials
+                </>
+              )}
+              <b>·</b>
+              <Clock3 />
+              {mock
+                ? "1s playback"
+                : current
+                  ? new Date(current.timestamp * 1000).toLocaleString()
+                  : "Waiting for results"}
+            </div>
+          </div>
+          <div className="filters">
+            {(server.enabled || server.rows.length > 0) &&
+              !["Running", "Stopping"].includes(server.status) && (
+                <button
+                  onClick={() => {
+                    preview(!sample);
+                    play(false);
+                    select("");
+                    pick("");
+                  }}
+                >
+                  {sample ? "Exit demo" : "Demo"}
+                </button>
+              )}
+            {profiles.length > 0 && (
+              <label>
+                <select
+                  aria-label="Test profile"
+                  value={selected || key(current)}
+                  onChange={(e) => {
+                    select(e.target.value);
+                    pick("");
+                  }}
+                >
+                  {profiles.map((r) => (
+                    <option key={key(r)} value={key(r)}>
+                      {mock
+                        ? r.profile
+                        : r.engine +
+                          " · " +
+                          r.profile +
+                          " · " +
+                          r.seconds +
+                          "s" +
+                          (r.pps ? " · " + r.pps + " pps" : "")}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown />
+              </label>
+            )}
+            <label>
+              <select
+                aria-label="Architecture"
+                value={current?.arch || ""}
+                onChange={(e) => pick(e.target.value)}
+              >
+                {latest.filter(Boolean).map((r) => (
+                  <option key={r.arch} value={r.arch}>
+                    {names[r.arch]}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown />
+            </label>
+          </div>
+        </div>
+        {err && <p>{err}</p>}
+        <div className="cards">
+          {cards.map(([title, u, get, Icon, color], i) => (
+            <article key={title} style={{ "--tone": color }}>
+              <div className="kicker">
+                <Icon />
+                {title}
+              </div>
+              <strong>
+                {num(get(current), i == 2 ? 1 : i == 3 ? 3 : mock ? 2 : 5)}
+              </strong>{" "}
+              <span>{u}</span>
+              <Spark id={i} data={history.map(get).filter((v) => v != null)} />
+            </article>
+          ))}
+        </div>
+        <section>
+          <h2>
+            <ChartNoAxesColumn />
+            Forwarding performance<small>Latest · {unit}</small>
+          </h2>
+          {Object.values(names).map((name, i) => (
+            <div className="row" key={name} style={{ "--tone": colors[i] }}>
+              <div>
+                <i />
+                {name}
+              </div>
+              <div className="track">
+                <div
+                  style={{
+                    width: (100 * (latest[i]?.[measure] || 0)) / max + "%",
+                  }}
+                />
+              </div>
+              <output>
+                {num(latest[i]?.[measure], mock ? 2 : 5)} <span>{unit}</span>
+              </output>
+            </div>
+          ))}
+        </section>
+        <div className="split">
+          <section>
+            <h2>
+              <Cpu />
+              CPU distribution<small>{cpus.length} cores</small>
+            </h2>
+            <div className="cores">
+              {cpus.map(([k, v]) => (
+                <div className="row" key={k}>
+                  <div>{k.replace("cpu", "CPU ")}</div>
+                  <div className="track">
+                    <div style={{ width: v + "%" }} />
+                  </div>
+                  <output>{num(v, 1)}%</output>
+                </div>
+              ))}
+              {!cpus.length && "No CPU samples"}
+            </div>
+          </section>
+          <section>
+            <h2>
+              <Boxes />
+              Packet size distribution
+            </h2>
+            {total ? (
+              <div className="dist">
+                <div
+                  className="ring"
+                  style={{ background: "conic-gradient(" + ring + ")" }}
+                >
+                  <div>
+                    {sizes.length}
+                    <span>sizes</span>
+                  </div>
+                </div>
+                <div className="legend">
+                  {sizes.map(([s, v], i) => (
+                    <div
+                      key={s}
+                      style={{ "--tone": colors[[2, 0, 1, 3, 4, 5][i % 6]] }}
+                    >
+                      <i />
+                      {s} B<output>{num((v / total) * 100, 1)}%</output>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              "No received frame sizes in this trial"
+            )}
+          </section>
+        </div>
+        {!mock && (
+          <p>
+            {server.enabled
+              ? "Configured test · " + server.target
+              : "Read-only · configure runner arguments at startup to enable tests"}
+          </p>
+        )}
+        <footer>
+          <button
+            className="primary"
+            disabled={running || (!mock && !server.enabled)}
+            onClick={() => action("start")}
+          >
+            <Play />
+            {mock ? "Start demo" : "Start test"}
+          </button>
+          <button disabled={!running} onClick={() => action("stop")}>
+            <Square />
+            Stop
+          </button>
+          <button disabled={!current} onClick={() => show(true)}>
+            <GitCompareArrows />
+            Compare results
+          </button>
+          <button disabled={!current} onClick={download}>
+            <Download />
+            Export report
+          </button>
+        </footer>
+        {modal && (
+          <dialog
+            ref={(el) => el && !el.open && el.showModal()}
+            onClose={() => show(false)}
+          >
+            <h2>
+              Latest results · {current.profile}
+              <button aria-label="Close" onClick={() => show(false)}>
+                <X />
+              </button>
+            </h2>
+            <table>
+              <thead>
+                <tr>
+                  <th>Metric</th>
+                  {Object.values(names).map((n) => (
+                    <th key={n}>{n}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {cards.map(([title, u, get]) => (
+                  <tr key={title}>
+                    <td>
+                      {title} ({u})
+                    </td>
+                    {latest.map((r, i) => (
+                      <td key={i}>{num(get(r), 6)}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </dialog>
+        )}
+      </main>
+    </>
+  );
+}
+createRoot(document.getElementById("root")).render(<App />);

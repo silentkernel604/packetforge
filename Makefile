@@ -47,3 +47,10 @@ test-dpdk: dpdk
 .PHONY: test-benchmarks
 test-benchmarks:
 	python3 -B -m unittest discover -s tests -p test_benchmarks.py -v
+
+.PHONY: dashboard test-dashboard
+dashboard:
+	cd dashboard && npm ci && npm run build && go build -o packetforge-dashboard .
+
+test-dashboard: dashboard
+	cd dashboard && go test ./...
