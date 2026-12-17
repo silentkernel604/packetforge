@@ -1,10 +1,3 @@
-# PacketForge
-
-PacketForge is a Linux network performance lab for comparing kernel, XDP and DPDK packet forwarding. Run throughput tests with iperf3 or TRex and watch per-core CPU usage, memory, NIC counters and interrupts as traffic flows.
-
-[Quick start](#quick-start) · [Benchmark guide](benchmarks/README.md) · [Dashboard](dashboard/README.md) · [Architecture](docs/architecture.md)
-
-[![PacketForge dashboard with simulated data](dashboard/preview.png)](dashboard/README.md)
 
 ## Why I built PacketForge
 
@@ -13,6 +6,14 @@ I deployed a Linux-based virtual firewall on Google Cloud. From a test VM behind
 The firewall appeared to be the bottleneck. The vendor and I couldn't explain the slowdown at first. I wanted to see what happened **on the firewall at the moment throughput stalled**. Was one CPU core saturated? Were packets piling up on one receive queue? Where could I see drops?
 
 I built PacketForge to investigate those questions in a Linux lab and learn how eBPF, XDP and DPDK handle traffic. [Read the GCP case study and the tests I would run](docs/case-studies/gcp-virtual-firewall-throughput.md).
+
+# PacketForge
+
+PacketForge is a Linux network performance lab for comparing kernel, XDP and DPDK packet forwarding. Run throughput tests with iperf3 or TRex and watch per-core CPU usage, memory, NIC counters and interrupts as traffic flows.
+
+[Quick start](#quick-start) · [Benchmark guide](benchmarks/README.md) · [Dashboard](dashboard/README.md) · [Architecture](docs/architecture.md)
+
+[![PacketForge dashboard with simulated data](dashboard/preview.png)](dashboard/README.md)
 
 ## Explore PacketForge
 
