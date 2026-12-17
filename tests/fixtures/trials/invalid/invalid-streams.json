@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "arch": "linux",
+  "profile": "tcp-single",
+  "trial": 1,
+  "mode": "functional",
+  "engine": "iperf3",
+  "timestamp": 1,
+  "seconds": 5,
+  "tcp_mbps": 10,
+  "flows": 1,
+  "loopback": false,
+  "interfaces": [
+    "lab0",
+    "lab1"
+  ],
+  "parallel": 4,
+  "delivered": [
+    5000000
+  ],
+  "receiver_seconds": [
+    5
+  ],
+  "receiver_bps": [
+    8000000
+  ],
+  "gbps": 0.008,
+  "synthetic": true
+}

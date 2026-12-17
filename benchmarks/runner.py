@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"cmd/packetforge"))
 
-from results import VERSION, validate
+from results import VERSION, validate, eligible
 from rss import distribution
 from modes import configure, rate, search
 from forwarding import forward, verify
@@ -153,6 +153,7 @@ def run(args, names):
                               host=socket.gethostname(), timestamp=time.time(),
                               interfaces=args.interfaces, loopback=run_args.loopback,
                               **result)
+                record = json.loads(json.dumps(record, allow_nan=False))
                 validate(record)
                 (args.output/f"{prefix}-{trial}.json").write_text(json.dumps(record, indent=2))
                 print(prefix, trial, round(result["gbps"], 6), "Gbps",
@@ -185,23 +186,15 @@ def compare(paths):
             except ValueError as exc:
                 raise ValueError(f"{file}: {exc}") from exc
             report = row.get("queue_validation", {})
-            if row.get("profile") == "multiple" and report.get("eligible"):
-                report = distribution(row.get("rss"), row.get("nic"), row.get("sent"),
-                                      arch=row["arch"], interfaces=row.get("interfaces"))
-                if row.get("rss_stable") is not True:
-                    report.update(eligible=False, status="unverified_configuration")
-            if row.get("profile") == "multiple" and not report.get("eligible"):
-                print(f"excluding {file}: {report.get('status', 'missing queue evidence')}", file=sys.stderr)
-                continue
-            if row.get("load_met") is False:
-                print(f"excluding off-target sample {file}", file=sys.stderr)
+            if not eligible(row):
+                print(f"excluding inconclusive sample {file}",file=sys.stderr)
                 continue
             if row.get("loopback") or "lo" in (row.get("interfaces") or []):
                 raise ValueError("loopback smoke tests cannot be compared as forwarding results")
             for section in ("cpu_pct", "queues", "interrupts", "nic"):
                 for label, number in (row.get(section) or {}).items():
                     row[f"{section}/{label}"] = number
-            key = tuple(row[k] for k in ("engine","profile","seconds","pps"))
+            key = tuple(row.get(k) for k in ("engine","profile","seconds","pps"))
             key += (row.get("mode","functional"),row.get("flows",8 if row["profile"]=="multiple" else 1),
                     row.get("tcp_mbps",10 if row["engine"]=="iperf3" else None))
             key += (report.get("rxq"), report.get("workers") or report.get("rxq"))

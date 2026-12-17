@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "arch": "linux",
+  "mode": "functional",
+  "engine": "trex",
+  "profile": "imix",
+  "trial": 1,
+  "seconds": 5,
+  "timestamp": 1700000000,
+  "loopback": false,
+  "interfaces": [
+    "lab0",
+    "lab1"
+  ],
+  "flows": 1,
+  "pps": 1000,
+  "tcp_mbps": null,
+  "gbps": 0.00255808,
+  "sent": 5000,
+  "received": 4300,
+  "offered": [
+    5000
+  ],
+  "delivered": [
+    4300
+  ],
+  "frame_counts": {
+    "64": 2500,
+    "594": 1400,
+    "1518": 400
+  },
+  "mpps": 0.00086,
+  "wire_gbps": 0.00269568,
+  "loss_pct": 14,
+  "synthetic": true
+}

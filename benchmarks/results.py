@@ -41,7 +41,7 @@ def validate(row):
         # Historical iperf3 runs always used -P 4 for tcp-multiple.
         if profile in TCP:
             row["flows"] = flow_count(profile)
-        return
+        raise ValueError("legacy measurement without schema is unverified")
     version = row["schema_version"]
     if type(version) is not int or version != VERSION:
         raise ValueError("unsupported benchmark schema version")
@@ -58,3 +58,81 @@ def validate(row):
                     for k in ("timestamp", "gbps"))
             and row["timestamp"] > 0 and row["gbps"] >= 0):
         raise ValueError("invalid version 1 benchmark trial")
+    if not measurement(row):
+        raise ValueError("inconsistent measurement or missing raw evidence")
+
+
+def close(value, expected):
+    return (type(value) in (int, float) and value >= 0 and math.isfinite(value)
+            and math.isclose(value, expected, rel_tol=1e-6, abs_tol=1e-12))
+
+
+def measurement(r):
+    from modes import rate
+    profile, seconds = r["profile"], r["seconds"]
+    directions = 2 if profile in ("bidirectional", "tcp-bidirectional") else 1
+    rx = r.get("delivered")
+    if not counts(rx, directions, 0) or seconds > 300:
+        return False
+    if r["loopback"] != ("lo" in (r.get("interfaces") or [])):
+        return False
+    if r["loopback"] and (r["engine"] != "iperf3" or r["arch"] != "linux"):
+        return False
+    if r["engine"] == "iperf3":
+        if (r["mode"] == "capacity" or any(r.get(k) is not None for k in
+                ("wire_gbps","loss_pct","mpps","pps","frame_counts","sent","received"))
+                or type(r.get("parallel")) is not int or r["parallel"] != r["flows"]):
+            return False
+        times, rates = r.get("receiver_seconds"), r.get("receiver_bps")
+        if not all(isinstance(v,list) and len(v)==directions for v in (times,rates)):
+            return False
+        return (all(type(t) in (int,float) and 0 < t <= seconds+20 and close(b, n*8/t)
+                    for n,t,b in zip(rx,times,rates)) and close(r["gbps"],sum(rates)/1e9))
+    tx, sent, received = r.get("offered"), r.get("sent"), r.get("received")
+    if not (counts(tx,directions) and counts([sent,received],2,0) and sent == sum(tx)
+            and received == sum(rx) and all(n <= m for n,m in zip(rx,tx))):
+        return False
+    sizes = {str(n) for n,_ in MATRIX[profile]}
+    hist = r.get("frame_counts")
+    if not isinstance(hist,dict) or set(hist) != sizes or not counts(list(hist.values()),len(sizes),0):
+        return False
+    octets = sum(int(k)*v for k,v in hist.items())
+    if not (sum(hist.values()) == received and close(r.get("loss_pct"),100*(sent-received)/sent)
+            and close(r.get("mpps"),received/seconds/1e6)
+            and close(r["gbps"],octets*8/seconds/1e9)
+            and close(r.get("wire_gbps"),(octets+20*received)*8/seconds/1e9)):
+        return False
+    high = r["mode"] != "functional"
+    pct = r.get("percent")
+    if high and (type(pct) is not int or not 1 <= pct <= 100 or seconds<5 or r["pps"] != rate(profile,pct)):
+        return False
+    if not high and (pct is not None or not 120<=r["pps"]<=12000 or seconds>60):
+        return False
+    met = True
+    for i,n in enumerate(tx):
+        if abs(n/(seconds*r["pps"])-1) > 0.005:
+            met = False
+        if high:
+            frames = r.get("tx_frame_counts",{}).get(str(i))
+            if (not isinstance(frames,dict) or set(frames)!=sizes or
+                    not counts(list(frames.values()),len(sizes),0) or sum(frames.values())!=n
+                    or (directions==1 and any(hist[k]>frames[k] for k in hist))):
+                return False
+            wire = sum((int(k)+20)*v for k,v in frames.items())*8/seconds/1e9
+            if not close(r.get("tx_wire_gbps_by_port",{}).get(str(i)),wire):
+                return False
+            met &= abs(wire/(pct/10)-1)<=0.005
+    return r.get("load_met", True if not high else None) is met
+
+
+def eligible(row):
+    from rss import distribution
+    if row.get("load_met") is False or row.get("status","completed")!="completed":
+        return False
+    if row["profile"] != "multiple":
+        return True
+    saved = row.get("queue_validation") or {}
+    actual = distribution(row.get("rss"),row.get("nic"),row.get("sent"),
+                          arch=row["arch"],interfaces=row.get("interfaces"))
+    return (row.get("rss_stable") is True and actual["eligible"]
+            and all(saved.get(k)==actual.get(k) for k in ("port","eligible","rxq","workers")))

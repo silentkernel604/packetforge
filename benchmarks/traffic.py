@@ -30,6 +30,7 @@ def summarize(stats, groups, seconds):
     delivery = {}
     offered = {}
     wire = {}
+    sent_sizes = {}
     times = []
     for gid, (port, size) in groups.items():
         data = stats["flow_stats"][gid]
@@ -39,6 +40,8 @@ def summarize(stats, groups, seconds):
             raise ValueError("invalid TRex counters or no transmission")
         offered[port] = offered.get(port, 0) + tx
         wire[port] = wire.get(port, 0) + tx*(size+20)*8
+        bins = sent_sizes.setdefault(str(port), {})
+        bins[str(size)] = bins.get(str(size),0)+tx
         sent += tx
         received += rx
         delivery[port] = delivery.get(port, 0) + rx
@@ -48,7 +51,7 @@ def summarize(stats, groups, seconds):
         if rx and isinstance(avg, (int, float)) and avg >= 0:
             times.append((avg, rx))
     latency = sum(t*n for t, n in times)/received if received and sum(n for _, n in times)==received else None
-    return dict(tx_pps_by_port={p:n/seconds for p,n in offered.items()},
+    return dict(tx_frame_counts=sent_sizes, tx_pps_by_port={p:n/seconds for p,n in offered.items()},
                 tx_wire_gbps_by_port={p:n/seconds/1e9 for p,n in wire.items()},
                 wire_gbps=(octets+20*received)*8/seconds/1e9,
                 sent=sent, received=received, gbps=octets*8/seconds/1e9,
@@ -95,9 +98,10 @@ def trex(args, name):
                 client.start(ports=active, duration=args.seconds)
                 client.wait_on_traffic(ports=active, timeout=args.seconds+10, rx_delay_ms=200)
                 result = summarize(client.get_pgid_stats(list(groups)), groups, args.seconds)
+                result["load_met"] = all(abs(n/(args.pps*args.seconds)-1)<=0.005 for n in result["offered"])
                 if high:
                     expected = args.percent/10
-                    result["load_met"] = all(
+                    result["load_met"] &= all(
                         abs(value/expected-1) <= 0.005
                         for value in result["tx_wire_gbps_by_port"].values())
                 return result
@@ -119,11 +123,17 @@ def iperf(args, name):
     if args.client:
         cmd = ["ssh", "-oBatchMode=yes", "-oConnectTimeout=5", "--", args.client] + cmd
     raw = subprocess.check_output(cmd, timeout=args.seconds+20)
-    end = json.loads(raw)["end"]
-    bps = end["sum_received"]["bits_per_second"]
-    delivery = [end["sum_received"]["bytes"]]
+    report = json.loads(raw)
+    end = report["end"]
+    parallel = report["start"]["test_start"]["num_streams"]
+    if parallel != flow_count(name):
+        raise ValueError("iperf3 parallel stream mismatch")
+    summaries = [end["sum_received"]]
     if name == "tcp-bidirectional":
-        delivery.append(end["sum_received_bidir_reverse"]["bytes"])
-        bps += end["sum_received_bidir_reverse"]["bits_per_second"]
+        summaries.append(end["sum_received_bidir_reverse"])
+    rates = [v["bits_per_second"] for v in summaries]
+    delivery = [v["bytes"] for v in summaries]
     rtts = [s["sender"]["mean_rtt"] for s in end["streams"] if s["sender"].get("mean_rtt")]
-    return dict(gbps=bps/1e9, delivered=delivery, tcp_rtt_us=sum(rtts)/len(rtts) if rtts else None)
+    return dict(gbps=sum(rates)/1e9, parallel=parallel, receiver_bps=rates,
+                receiver_seconds=[v["seconds"] for v in summaries],
+                engine_version=report["start"].get("version"), delivered=delivery, tcp_rtt_us=sum(rtts)/len(rtts) if rtts else None)

@@ -87,14 +87,12 @@ class BenchmarkTests(unittest.TestCase):
     def test_compare(self):
         with tempfile.TemporaryDirectory() as td:
             for i,arch in enumerate(("linux","linux","xdp","dpdk")):
-                row = dict(engine="trex", profile="64", seconds=5, pps=1000, arch=arch, gbps=i)
-                if arch == "xdp":
-                    row = dict(json.loads(Path(__file__).with_name("xdp-trial-v1.json").read_text()), gbps=i)
+                row = dict(json.loads(Path(__file__).with_name("xdp-trial-v1.json").read_text()), arch=arch)
                 (Path(td)/f"{i}.json").write_text(json.dumps(row))
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
                 runner.compare([Path(td)])
-            self.assertIn("gbps,0.5,2,3",output.getvalue())
+            self.assertIn("gbps,0.000512,0.000512,0.000512",output.getvalue())
 
     def test_trex_lifecycle(self):
         from types import SimpleNamespace
@@ -142,7 +140,7 @@ class BenchmarkTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
                 args = SimpleNamespace(arch="xdp", interfaces=["a", "b"], no_bpf=True,
                                        seconds=5, pps=120, repeat=1, output=Path(td)/"out")
-                observations = iter([sample(0,0), sample(*pre), sample(10,10), sample(10+result[0],10+result[1])])
+                observations = iter([sample(0,0), sample(*pre), sample(10,10), sample(10+60*result[0],10+60*result[1])])
                 stack.enter_context(patch.object(runner.socket, "if_nametoindex", return_value=1))
                 stack.enter_context(patch.object(runner, "snapshot"))
                 stack.enter_context(patch.object(runner, "forward",
@@ -150,7 +148,7 @@ class BenchmarkTests(unittest.TestCase):
                 stack.enter_context(patch.object(runner, "trex", side_effect=lambda *_:
                                     contextlib.nullcontext(lambda: {"delivered":[10, 10], "offered":[10, 10]})))
                 stack.enter_context(patch.object(runner, "measure",
-                                    return_value={"delivered":[10, 10], "offered":[10, 10], "sent":20, "received":20, "gbps":0.001}))
+                                    return_value={"delivered":[600,600],"offered":[600,600],"sent":1200,"received":1200,"gbps":.00098304,"frame_counts":{"512":1200},"loss_pct":0,"mpps":.00024,"wire_gbps":.00102144}))
                 if valid:
                     runner.run(args, ["bidirectional"])
                     trial = json.loads((args.output/"bidirectional-1.json").read_text())
@@ -232,8 +230,11 @@ class ModeTests(unittest.TestCase):
             stack.enter_context(patch.object(runner,"snapshot"))
             stack.enter_context(patch.object(runner,"trex",side_effect=lambda *_:
                 contextlib.nullcontext(lambda:{"delivered":[1,1]})))
-            stack.enter_context(patch.object(runner,"measure",return_value=dict(
-                gbps=0.1,wire_gbps=0.2,mpps=0.1,sent=5,received=5,load_met=True)))
+            def measured(a, *_):
+                n = a.pps*a.seconds
+                return summarize({"flow_stats":{1:{"tx_pkts":{0:n},"rx_pkts":{1:n}}}},
+                                 {1:(0,64)},a.seconds) | {"load_met":True}
+            stack.enter_context(patch.object(runner,"measure",side_effect=measured))
             with contextlib.redirect_stdout(io.StringIO()):
                 runner.run(args,["64"])
                 runner.compare([args.output])
@@ -373,17 +374,28 @@ class ResultTests(unittest.TestCase):
         from unittest.mock import patch
         from traffic import iperf
         args = SimpleNamespace(iperf="127.0.0.1", seconds=5, client=None)
-        raw = json.dumps({"end":{"sum_received":{"bytes":10,"bits_per_second":16},
-                                 "sum_received_bidir_reverse":{"bytes":10,"bits_per_second":16},"streams":[]}})
+        raw = json.dumps({"end":{"sum_received":{"bytes":10,"bits_per_second":16,"seconds":5},
+                                 "sum_received_bidir_reverse":{"bytes":10,"bits_per_second":16,"seconds":5},"streams":[]}})
         for name, expected in (("tcp-single",1), ("tcp-multiple",4), ("tcp-bidirectional",1)):
-            with patch("traffic.subprocess.check_output", return_value=raw) as execute:
+            with patch("traffic.subprocess.check_output", return_value=json.dumps(dict(json.loads(raw),start={"test_start":{"num_streams":expected}}))) as execute:
                 iperf(args,name)
             cmd = execute.call_args.args[0]
             self.assertEqual(int(cmd[cmd.index("-P")+1]), expected)
             legacy = dict(profile=name, engine="iperf3", flows=1)
-            runner.validate(legacy)
+            with self.assertRaisesRegex(ValueError,"legacy"):
+                runner.validate(legacy)
             self.assertEqual(legacy["flows"], expected)
-            row = dict(self.row, arch="linux", tcp_mbps=10, **legacy)
-            runner.validate(row)
-            with self.assertRaises(ValueError):
-                runner.validate(dict(row, flows=2))
+            self.assertEqual(runner.flow_count(name), expected)
+
+    def test_shared_trials(self):
+        root = Path(__file__).parent/"fixtures/trials"
+        for item in json.loads((root/"manifest.json").read_text()):
+            with self.subTest(file=item["file"]):
+                try:
+                    row = json.loads((root/item["file"]).read_text())
+                    runner.validate(row)
+                    valid = runner.eligible(row)
+                except ValueError:
+                    valid = False
+                self.assertEqual(valid, item["valid"])
+                self.assertEqual(valid and not row["loopback"], item["comparable"])

@@ -15,20 +15,31 @@
     "timestamp": {"type": "number", "exclusiveMinimum": 0},
     "loopback": {"type": "boolean"},
     "flows": {"$ref": "#/$defs/positive"},
+    "parallel": {"enum":[1,4]},
+    "receiver_seconds":{"type":"array","minItems":1,"maxItems":2,"items":{"type":"number","exclusiveMinimum":0}},
+    "receiver_bps":{"type":"array","minItems":1,"maxItems":2,"items":{"type":"number","minimum":0}},
+    "sent":{"$ref":"#/$defs/positive"},
+    "received":{"type":"integer","minimum":0},
+    "offered":{"$ref":"#/$defs/directions"},
+    "delivered":{"type":"array","minItems":1,"maxItems":2,"items":{"type":"integer","minimum":0}},
+    "frame_counts":{"type":"object","minProperties":1,"additionalProperties":{"type":"integer","minimum":0}},
+    "loss_pct":{"type":"number","minimum":0,"maximum":100},
+    "mpps":{"type":"number","minimum":0},
+    "wire_gbps":{"type":"number","minimum":0},
     "gbps": {"type": "number", "minimum": 0}
   },
   "allOf": [
     {
       "if": {"properties": {"engine": {"const": "iperf3"}}},
       "then": {
-        "required": ["tcp_mbps"],
+        "required": ["tcp_mbps","delivered","receiver_seconds","receiver_bps","parallel"],
         "properties": {
           "tcp_mbps": {"$ref": "#/$defs/positive"},
           "profile": {"enum": ["tcp-single", "tcp-multiple", "tcp-bidirectional"]}
         }
       },
       "else": {
-        "required": ["pps"],
+        "required": ["pps","sent","received","offered","delivered","frame_counts","loss_pct","mpps","wire_gbps"],
         "properties": {
           "pps": {"$ref": "#/$defs/positive"},
           "profile": {"enum": ["64", "128", "256", "512", "1024", "1518", "imix", "single", "multiple", "bidirectional"]}

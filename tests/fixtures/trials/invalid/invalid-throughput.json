@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "arch": "linux",
+  "mode": "functional",
+  "engine": "trex",
+  "profile": "64",
+  "trial": 1,
+  "seconds": 5,
+  "timestamp": 1700000000,
+  "loopback": false,
+  "interfaces": [
+    "lab0",
+    "lab1"
+  ],
+  "flows": 1,
+  "pps": 1000,
+  "tcp_mbps": null,
+  "gbps": 99,
+  "sent": 5000,
+  "received": 5000,
+  "offered": [
+    5000
+  ],
+  "delivered": [
+    5000
+  ],
+  "frame_counts": {
+    "64": 5000
+  },
+  "mpps": 0.001,
+  "wire_gbps": 0.000672,
+  "loss_pct": 0,
+  "synthetic": true
+}

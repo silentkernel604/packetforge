@@ -126,33 +126,25 @@ func (t *Trial) accept(data []byte) bool {
 	if t.Profile == "tcp-multiple" {
 		expected = 4
 	}
-	if t.Version != nil || t.Arch == "xdp" {
-		var flags struct {
-			Loopback *bool `json:"loopback"`
-		}
-		if json.Unmarshal(data, &flags) != nil || flags.Loopback == nil {
-			return false
-		}
+	var flags struct {
+		Loopback *bool `json:"loopback"`
 	}
-	if t.Version == nil {
-		if t.Engine == "iperf3" {
-			t.Flows = expected
-		}
-	} else {
-		if string(t.Version) != "1" || t.TrialNumber < 1 || t.Seconds < 1 || !t.validProfile() ||
-			(t.Mode != "functional" && t.Mode != "sustained" && t.Mode != "capacity") ||
-			(t.Engine == "iperf3" && t.TCP < 1) || (t.Engine == "trex" && t.PPS < 1) {
-			return false
-		}
-		if t.Profile == "multiple" {
-			if t.Flows < 2 || t.Flows > 64 {
-				return false
-			}
-		} else if t.Flows != expected {
-			return false
-		}
+	if json.Unmarshal(data, &flags) != nil || flags.Loopback == nil {
+		return false
 	}
-	return t.Profile != "multiple" || (t.Queue.Eligible && t.completeQueues(data))
+	if string(t.Version) != "1" || t.TrialNumber < 1 || t.Seconds < 1 || !t.validProfile() ||
+		(t.Mode != "functional" && t.Mode != "sustained" && t.Mode != "capacity") ||
+		(t.Engine == "iperf3" && t.TCP < 1) || (t.Engine == "trex" && t.PPS < 1) {
+		return false
+	}
+	if t.Profile == "multiple" {
+		if t.Flows < 2 || t.Flows > 64 {
+			return false
+		}
+	} else if t.Flows != expected {
+		return false
+	}
+	return t.measurement(data) && (t.Profile != "multiple" || (t.Queue.Eligible && t.completeQueues(data)))
 }
 
 var queueKey = regexp.MustCompile(`(?i)^(?:polled|driver)/rx[_-]?(?:queue[_-]?|q)?([0-9]+)[_-]packets$`)

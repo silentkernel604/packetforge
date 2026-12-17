@@ -10,13 +10,39 @@ import (
 	"time"
 )
 
-func TestMetrics(t *testing.T) {
-	s := server{root: t.TempDir()}
-	os.WriteFile(filepath.Join(s.root, "one.json"), []byte(`{"arch":"linux","timestamp":1,"gbps":1.5,"cpu_pct":{"cpu0":50},"frame_counts":{"64":20}}`), 0600)
-	w := httptest.NewRecorder()
-	s.metrics(w, nil)
-	if !strings.Contains(w.Body.String(), "packetforge_frames") || strings.Contains(w.Body.String(), "packetforge_mpps") {
-		t.Fatal(w.Body.String())
+func fixture(t *testing.T, name string) string {
+	b, err := os.ReadFile("../tests/fixtures/trials/valid/" + name + ".json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+func TestSharedTrials(t *testing.T) {
+	var cases []struct {
+		File              string
+		Valid, Comparable bool
+	}
+	base := "../tests/fixtures/trials/"
+	b, err := os.ReadFile(base + "manifest.json")
+	if err != nil || json.Unmarshal(b, &cases) != nil || len(cases) == 0 {
+		t.Fatal("manifest")
+	}
+	for _, c := range cases {
+		t.Run(c.File, func(t *testing.T) {
+			s := server{root: t.TempDir()}
+			b, err := os.ReadFile(base + c.File)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = os.WriteFile(filepath.Join(s.root, "trial.json"), b, 0600); err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			s.metrics(w, nil)
+			if (len(s.trials()) == 1) != c.Valid || strings.Contains(w.Body.String(), "packetforge_gbps{") != c.Comparable || (w.Body.Len() > 0) != c.Valid {
+				t.Fatal(w.Body.String())
+			}
+		})
 	}
 }
 func TestControl(t *testing.T) {
@@ -59,61 +85,30 @@ func TestUnverifiedXDP(t *testing.T) {
 	}
 }
 
-func TestQueueEligibility(t *testing.T) {
-	s := server{root: t.TempDir()}
-	file := filepath.Join(s.root, "multi.json")
-	for _, eligible := range []string{"false", "true"} {
-		data := `{"arch":"dpdk","profile":"multiple","timestamp":1,"gbps":1.5,"sent":100,"rss_stable":true,"rss":{"0":{"rxq":2,"workers":2},"1":{"rxq":1,"workers":1}},"nic":{"0/polled/rx_q0_packets":50,"0/polled/rx_q1_packets":50,"1/polled/rx_q0_packets":0},"queue_validation":{"port":"0","rxq":2,"workers":2,"eligible":` + eligible + `}}`
-		os.WriteFile(file, []byte(data), 0600)
-		if (len(s.trials()) == 1) != (eligible == "true") {
-			t.Fatal("wrong queue eligibility")
-		}
-		missing := strings.Replace(data, `,"1/polled/rx_q0_packets":0`, "", 1)
-		if err := os.WriteFile(file, []byte(missing), 0600); err != nil {
-			t.Fatal(err)
-		}
-		if len(s.trials()) != 0 {
-			t.Fatal("accepted incomplete secondary port")
-		}
-	}
-}
-
 func TestSmokeIsolation(t *testing.T) {
 	s := server{root: t.TempDir()}
-	for file, row := range map[string]string{
-		"older.json":  `{"arch":"linux","profile":"tcp-single","engine":"iperf3","timestamp":1,"gbps":1.5,"loopback":false}`,
-		"legacy.json": `{"arch":"linux","profile":"tcp-single","engine":"iperf3","timestamp":2,"gbps":42,"interfaces":["lo"]}`,
-		"latest.json": `{"arch":"linux","profile":"tcp-single","engine":"iperf3","timestamp":3,"gbps":99,"loopback":true,"cpu_pct":{"cpu0":90},"hardware":{"samples":3}}`,
-	} {
-		if err := os.WriteFile(filepath.Join(s.root, file), []byte(row), 0600); err != nil {
+	for _, name := range []string{"tcp-single", "loopback"} {
+		if err := os.WriteFile(filepath.Join(s.root, name+".json"), []byte(fixture(t, name)), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	w := httptest.NewRecorder()
 	s.state(w, nil)
-	var response struct {
-		Rows  []Trial `json:"rows"`
+	var api struct {
+		Rows  []Trial
 		Smoke []Trial `json:"smoke_rows"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
-	if len(response.Rows) != 1 || response.Rows[0].Loopback || response.Rows[0].Time != 1 || len(response.Smoke) != 2 || !response.Smoke[0].Loopback || !response.Smoke[1].Loopback || response.Smoke[1].Hardware.Samples != 3 {
+	if json.Unmarshal(w.Body.Bytes(), &api) != nil || len(api.Rows) != 1 || len(api.Smoke) != 1 || !api.Smoke[0].Loopback {
 		t.Fatal(w.Body.String())
 	}
 	w = httptest.NewRecorder()
 	s.metrics(w, nil)
-	body := w.Body.String()
-	for _, want := range []string{"packetforge_gbps{", "packetforge_smoke_gbps{", `loopback="true"} 99`, `loopback="false"} 1.5`, "packetforge_smoke_cpu_percent{"} {
-		if !strings.Contains(body, want) {
-			t.Fatal(body)
+	for _, prefix := range []string{"packetforge_gbps{", "packetforge_smoke_gbps{"} {
+		if !strings.Contains(w.Body.String(), prefix) {
+			t.Fatal(w.Body.String())
 		}
 	}
-	if strings.Contains(body, "packetforge_cpu_percent{") || strings.Contains(body, "} 42\n") {
-		t.Fatal(body)
-	}
 }
-
 func TestLiveExpiry(t *testing.T) {
 	s := server{root: t.TempDir()}
 	path := filepath.Join(s.root, "hardware.live")
@@ -190,14 +185,14 @@ func TestTCPProofAndFlows(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.root, "legacy.json"), []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if rows := s.trials(); len(rows) != 1 || rows[0].Flows != 4 {
+	if rows := s.trials(); len(rows) != 0 {
 		t.Fatal(rows)
 	}
 }
 
 func TestDropScopes(t *testing.T) {
 	s := server{root: t.TempDir()}
-	row := `{"arch":"linux","timestamp":1,"gbps":1,"inventory_file":"metadata/inventory.json","drop_analysis":{"host_backlog":0,"host_netfilter":null,"host_reasons":{"NO_SOCKET":3},"rx_queue_drops":{"eth0/driver/rx_q0_drops":1}}}`
+	row := strings.TrimSuffix(strings.TrimSpace(fixture(t, "linux-single")), "}") + `,"inventory_file":"metadata/inventory.json","drop_analysis":{"host_backlog":0,"host_netfilter":null,"host_reasons":{"NO_SOCKET":3},"rx_queue_drops":{"eth0/driver/rx_q0_drops":1}}}`
 	if err := os.WriteFile(filepath.Join(s.root, "one.json"), []byte(row), 0600); err != nil {
 		t.Fatal(err)
 	}
