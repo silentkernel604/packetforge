@@ -1,7 +1,0 @@
-# Interpreting VM results
-
-Report guest-visible Linux application goodput at the stated offered load. Record direction, role, target, provider, machine type, zone, driver, queues and duration. A configured ceiling, vNIC speed, successful fixed-rate trial or short burst cannot establish maximum sustainable capacity, physical packet rate or line rate. Cloud capacity mode is disabled. Hypervisor scheduling, shared quotas, CPU steal time, placement, offloads and provider shaping can change results. Guest counters omit some host and fabric events. UDP loss is end-to-end and cannot by itself locate a drop.
-
-The GCP design uses routed VPCs. The supplied XDP and DPDK forwarders redirect Ethernet frames without implementing cloud next-hop routing. Attaching a program does not establish forwarding. Generic XDP may be available without native support. A guest driver may lack redirect or a compatible DPDK PMD. Do not bind management devices, bypass cloud policy, claim native performance from generic mode or mark unsupported cases successful. Use a separately approved compatible path for conditional tests. Record driver and provider evidence when excluding a case.
-
-A virtual lab, single-host namespace test or loopback experiment cannot qualify as the three-VM validation. Guest fingerprints and explicit environment declarations aid reproducibility. They cannot authenticate a provider or prove exclusive use. Validate physical claims separately under [PF-012B](hardware-lab.md).

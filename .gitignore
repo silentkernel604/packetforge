@@ -1,13 +1,3 @@
 *.o
 __pycache__/
-test_probe
-test_xdp
-/dpdk/packetforge-dpdk
-/results/*/
-/results/*.csv
-/dist/
-.terraform/
-*.tfstate*
-*.tfvars
-*.tfplan
-*.tfvars.json
+packetforge-*.json

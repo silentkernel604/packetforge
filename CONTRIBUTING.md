@@ -1,5 +1,7 @@
 # Contributing
 
-Start from main. Use a topic branch and describe the measurement decision your change affects. Include reproducible steps, units, assumptions and observed limitations. Never include customer data or credentials. Preserve existing license notices.
+PacketForge has one job: show, second by second, where throughput through a Linux box is lost. Changes that sharpen that are welcome. Changes that widen it (new traffic generators, dashboards, other platforms) belong in a discussion first.
 
-Run `make test`, `make test-firewall`, `make test-dashboard`, `make test-benchmarks` and `make test-dpdk` where supported. For validation edits add synthetic shared cases in tests/fixtures/trials and run both readers. Run `python3 scripts/check-docs.py` with PyYAML and jsonschema installed. Report skipped tests. Privileged tests require a disposable lab and owner review. See [security](SECURITY.md).
+- Run `make test`, and `sudo make smoke` if you change sampling or the drop tracer.
+- New driver counters: add an `ethtool -S` excerpt to `tests/fixtures/ethtool-other-drivers.txt` and a case to `tests/test_counters.py`.
+- Don't commit captured runs from machines you don't own; `packetforge inspect` output names hardware and cloud placement.
